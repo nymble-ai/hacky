@@ -1,9 +1,10 @@
 {
-  "name": "hacky",
+  "name": "hevrutah",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "main.js",
   "scripts": {
+    "start": "env -u ELECTRON_RUN_AS_NODE electron .",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "repository": {
@@ -16,5 +17,10 @@
   "bugs": {
     "url": "https://github.com/nymble-ai/hacky/issues"
   },
-  "homepage": "https://github.com/nymble-ai/hacky#readme"
+  "homepage": "https://github.com/nymble-ai/hacky#readme",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.78.0",
+    "dotenv": "^17.3.1",
+    "electron": "^33.3.1"
+  }
 }

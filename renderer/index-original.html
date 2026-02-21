@@ -1,0 +1,1698 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Monkey Mode</title>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100vw; height: 100vh; overflow: hidden;
+      background: transparent;
+      font-family: 'IBM Plex Mono', monospace;
+      user-select: none; cursor: default;
+    }
+
+    /* ===== GLASS SURFACE ===== */
+    #glass-surface {
+      position: fixed; inset: 0;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+    #glass-surface.active { opacity: 1; }
+
+    #glass-tint {
+      position: fixed; inset: 0;
+      background: rgba(10, 12, 25, 0.02);
+      pointer-events: none;
+    }
+    #pull-down-edge {
+      position: fixed; top: 0; left: 0; right: 0; height: 3px;
+      background: linear-gradient(90deg,
+        transparent 0%, rgba(255,225,53,0.3) 20%,
+        rgba(255,225,53,0.7) 50%,
+        rgba(255,225,53,0.3) 80%, transparent 100%);
+      opacity: 0; transform: scaleX(0);
+      transition: all 0.3s ease-out; pointer-events: none;
+    }
+    #glass-surface.active #pull-down-edge { opacity: 1; transform: scaleX(1); }
+
+    #annotations-layer { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+
+    /* ===== MONKEY CONTAINER ===== */
+    #monkey-container {
+      position: fixed; top: 0;
+      z-index: 999; pointer-events: none;
+      cursor: grab;
+    }
+    #monkey-container.dragging { cursor: grabbing; }
+
+    /* ===== VINE ===== */
+    #vine-svg {
+      position: absolute; top: -2px; left: 50%;
+      transform: translateX(-50%);
+      pointer-events: none;
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.2));
+    }
+
+    /* ===== MONKEY SVG ===== */
+    #monkey-body {
+      position: absolute; left: 50%;
+      transform: translateX(-50%);
+      top: 88px;
+      pointer-events: auto; cursor: pointer;
+      transition: filter 0.2s ease;
+      /* Bigger click area via padding */
+      padding: 8px;
+      margin: -8px;
+    }
+    #monkey-body:hover {
+      filter: drop-shadow(0 4px 20px rgba(255,200,50,0.5));
+    }
+
+    /* Swing on the whole container */
+    #monkey-container.swinging {
+      animation: pendulumSwing 5s ease-in-out infinite;
+      transform-origin: top center;
+    }
+    #monkey-container.hidden {
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.35s ease;
+    }
+    #monkey-container.entering {
+      animation: vineDropIn 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    #monkey-container.dismissing {
+      animation: monkeyShake 0.4s ease-in-out;
+    }
+
+    /* ===== SVG ANIMATIONS ===== */
+    @keyframes svgBlink {
+      0%, 90%, 100% { opacity: 0; }
+      93%, 97% { opacity: 1; }
+    }
+    #m-eyelids { animation: svgBlink 3.5s ease-in-out infinite; }
+
+    @keyframes tailSway {
+      0%, 100% { transform: rotate(0deg); }
+      25% { transform: rotate(10deg); }
+      75% { transform: rotate(-8deg); }
+    }
+    #m-tail { animation: tailSway 3s ease-in-out infinite; }
+
+    @keyframes breathe {
+      0%, 100% { transform: scaleY(1); }
+      50% { transform: scaleY(1.02); }
+    }
+    #m-torso { animation: breathe 3s ease-in-out infinite; }
+
+    @keyframes armIdleR {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(2deg); }
+    }
+    #m-arm-r { animation: armIdleR 4s ease-in-out infinite; }
+
+    @keyframes armScratch {
+      0%, 100% { transform: rotate(0deg); }
+      15% { transform: rotate(-45deg); }
+      30% { transform: rotate(-38deg); }
+      45% { transform: rotate(-47deg); }
+      60% { transform: rotate(-36deg); }
+      75% { transform: rotate(-44deg); }
+      90% { transform: rotate(-38deg); }
+    }
+
+    @keyframes headLook {
+      0%, 100% { transform: rotate(0deg); }
+      25% { transform: rotate(-12deg); }
+      50% { transform: rotate(0deg); }
+      75% { transform: rotate(10deg); }
+    }
+
+    @keyframes excitedBounce {
+      0%, 100% { transform: translateX(-50%) translateY(0); }
+      15% { transform: translateX(-50%) translateY(-16px) scale(1.08); }
+      30% { transform: translateX(-50%) translateY(0) scale(0.93); }
+      45% { transform: translateX(-50%) translateY(-9px) scale(1.04); }
+      60% { transform: translateX(-50%) translateY(0) scale(0.97); }
+      75% { transform: translateX(-50%) translateY(-4px) scale(1.01); }
+    }
+
+    @keyframes gentleBob {
+      0%, 100% { transform: translateX(-50%) translateY(0); }
+      50% { transform: translateX(-50%) translateY(-5px); }
+    }
+
+    @keyframes pendulumSwing {
+      0%   { transform: rotate(0deg); }
+      8%   { transform: rotate(5deg); }
+      18%  { transform: rotate(-4.5deg); }
+      28%  { transform: rotate(3.5deg); }
+      38%  { transform: rotate(-2.5deg); }
+      48%  { transform: rotate(1.5deg); }
+      58%  { transform: rotate(-1deg); }
+      68%  { transform: rotate(0.5deg); }
+      100% { transform: rotate(0deg); }
+    }
+
+    @keyframes vineDropIn {
+      0%   { opacity: 0; transform: translateY(-130px) rotate(18deg); }
+      30%  { opacity: 1; transform: translateY(12px) rotate(-8deg); }
+      50%  { transform: translateY(-6px) rotate(5deg); }
+      65%  { transform: translateY(3px) rotate(-3deg); }
+      78%  { transform: translateY(-1px) rotate(1.5deg); }
+      100% { opacity: 1; transform: translateY(0) rotate(0deg); }
+    }
+
+    @keyframes monkeyShake {
+      0%, 100% { transform: rotate(0deg); }
+      10% { transform: rotate(14deg) scale(0.93); }
+      22% { transform: rotate(-14deg) scale(0.93); }
+      34% { transform: rotate(10deg); }
+      46% { transform: rotate(-7deg); }
+      58% { transform: rotate(4deg); }
+      70% { transform: rotate(-2deg); }
+    }
+
+    @keyframes shyRecoil {
+      0%   { transform: translateX(-50%) scale(1); }
+      20%  { transform: translateX(-50%) scale(0.88) translateY(5px); }
+      100% { transform: translateX(-50%) scale(0.92) translateY(2px); }
+    }
+
+    /* ===== TAIL (dismissed state) ===== */
+    @keyframes tailWag {
+      0%, 100% { transform: rotate(0deg); }
+      15% { transform: rotate(20deg); }
+      35% { transform: rotate(-12deg); }
+      55% { transform: rotate(16deg); }
+      75% { transform: rotate(-8deg); }
+      90% { transform: rotate(10deg); }
+    }
+
+    #monkey-tail {
+      position: fixed; top: -5px;
+      z-index: 998; pointer-events: none;
+      opacity: 0; transform-origin: top center;
+      transition: opacity 0.4s ease 0.25s;
+      cursor: pointer;
+    }
+    #monkey-tail.visible {
+      opacity: 1; pointer-events: auto;
+      animation: tailWag 2.5s ease-in-out infinite;
+    }
+    /* Bigger click area for tail */
+    #monkey-tail { padding: 10px; margin: -10px; }
+    #monkey-tail:hover .tail-stroke { stroke: #DAA520; stroke-width: 7; }
+
+    /* ===== THOUGHT BUBBLE (cloud shape) ===== */
+    .thought-bubble {
+      position: fixed;
+      pointer-events: auto; cursor: pointer;
+      z-index: 997;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .thought-bubble.visible { opacity: 1; }
+    .thought-bubble.fading {
+      opacity: 0;
+      transition: opacity 2s ease;
+    }
+
+    .thought-cloud {
+      position: relative;
+      padding: 16px 20px;
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 225, 53, 0.1);
+      border-radius: 18px 22px 20px 16px;
+      color: rgba(255, 252, 240, 0.92);
+      font-family: 'Caveat', cursive;
+      font-size: 20px;
+      line-height: 1.4;
+      max-width: 300px;
+      min-width: 100px;
+      box-shadow:
+        0 4px 20px rgba(0,0,0,0.3),
+        0 0 30px rgba(255,225,53,0.04);
+      overflow: hidden;
+      animation: cloudIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    @keyframes cloudIn {
+      0% { opacity: 0; transform: scale(0.3) translateY(12px); }
+      40% { opacity: 1; transform: scale(1.08) translateY(-4px); }
+      70% { transform: scale(0.97) translateY(1px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .thought-trail {
+      position: absolute;
+      top: -30px; left: 20px;
+    }
+    .thought-dot {
+      position: absolute;
+      border-radius: 50%;
+      background: rgba(12, 10, 26, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 225, 53, 0.08);
+    }
+    .thought-dot:nth-child(1) { width: 16px; height: 16px; top: 0; left: 0; }
+    .thought-dot:nth-child(2) { width: 10px; height: 10px; top: -16px; left: -8px; }
+    .thought-dot:nth-child(3) { width: 6px; height: 6px; top: -28px; left: -12px; }
+
+    .thought-cloud .expand-hint {
+      font-size: 9px; color: rgba(255,225,53,0.2);
+      font-family: 'IBM Plex Mono', monospace;
+      margin-top: 8px;
+      display: flex; gap: 10px; justify-content: flex-end; align-items: center;
+    }
+    .thought-cloud .bubble-text {
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+    }
+    .go-deeper-btn {
+      color: rgba(255,215,0,0.65);
+      cursor: pointer;
+      padding: 3px 10px;
+      border: 1px solid rgba(255,215,0,0.2);
+      border-radius: 8px;
+      transition: all 0.2s ease;
+      font-size: 10px;
+      font-family: 'IBM Plex Mono', monospace;
+      background: transparent;
+    }
+    .go-deeper-btn:hover {
+      background: rgba(255,215,0,0.12);
+      color: rgba(255,215,0,0.95);
+      border-color: rgba(255,215,0,0.4);
+    }
+
+    /* ===== SPECIALIST CARDS ===== */
+    .specialist-card {
+      padding: 12px 16px;
+      border-radius: 14px;
+      font-size: 17px; line-height: 1.35;
+      max-width: 300px;
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      color: rgba(255, 252, 240, 0.9);
+      font-family: 'Caveat', cursive;
+      animation: cloudIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+      border-left: 3px solid rgba(255,255,255,0.1);
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+    }
+    .specialist-card .specialist-label {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 4px;
+      opacity: 0.6;
+    }
+    .specialist-card.research { border-left-color: #4A9DFF; }
+    .specialist-card.research .specialist-label { color: #4A9DFF; }
+    .specialist-card.challenger { border-left-color: #FF8C42; }
+    .specialist-card.challenger .specialist-label { color: #FF8C42; }
+    .specialist-card.builder { border-left-color: #33CC99; }
+    .specialist-card.builder .specialist-label { color: #33CC99; }
+    .specialist-card.synthesis {
+      border-left-color: #FFD700;
+      box-shadow: 0 0 20px rgba(255,215,0,0.08);
+    }
+    .specialist-card.synthesis .specialist-label { color: #FFD700; }
+    .specialist-card.thinking-placeholder {
+      opacity: 0.35; font-style: italic;
+      border-left-color: rgba(255,255,255,0.08);
+    }
+
+    /* ===== INLINE CHAT ===== */
+    #inline-chat {
+      position: fixed;
+      z-index: 996;
+      pointer-events: auto;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+      display: flex; flex-direction: column; gap: 6px;
+      max-width: 320px;
+      width: 320px;
+      /* for close button positioning */
+    }
+    #chat-messages {
+      max-height: 60vh;
+      overflow-y: auto;
+      display: flex; flex-direction: column; gap: 6px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.08) transparent;
+    }
+    #inline-chat.visible { opacity: 1; transform: translateY(0); }
+
+    .inline-msg {
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-size: 17px; line-height: 1.35;
+      max-width: 100%;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+      overflow: hidden;
+      animation: cloudIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    .inline-msg.monkey {
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 225, 53, 0.1);
+      color: rgba(255, 252, 240, 0.9);
+      font-family: 'Caveat', cursive;
+      align-self: flex-start;
+    }
+    .inline-msg.user {
+      background: rgba(80, 70, 140, 0.3);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(130, 120, 200, 0.15);
+      color: rgba(220, 215, 255, 0.9);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 13px;
+      align-self: flex-end;
+    }
+    .inline-msg.thinking { opacity: 0.4; font-style: italic; }
+
+    #chat-input-wrap {
+      display: flex; gap: 6px;
+      opacity: 0; transform: translateY(6px);
+      transition: opacity 0.25s ease 0.15s, transform 0.25s ease 0.15s;
+    }
+    #inline-chat.visible #chat-input-wrap { opacity: 1; transform: translateY(0); }
+
+    #chat-input {
+      flex: 1;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      padding: 10px 16px;
+      color: rgba(255,252,240,0.9);
+      font-size: 14px;
+      font-family: 'IBM Plex Mono', monospace;
+      outline: none;
+    }
+    #chat-input:focus { border-color: rgba(255,225,53,0.3); }
+    #chat-input::placeholder { color: rgba(255,255,255,0.12); }
+
+    #chat-send {
+      background: rgba(255,225,53,0.12);
+      border: 1px solid rgba(255,225,53,0.15);
+      border-radius: 12px;
+      padding: 8px 14px;
+      color: rgba(255,225,53,0.7);
+      cursor: pointer; font-size: 15px;
+      transition: all 0.15s ease;
+    }
+    #chat-send:hover { background: rgba(255,225,53,0.22); color: rgba(255,225,53,0.9); }
+
+    /* ===== CHAT CLOSE BUTTON ===== */
+    #chat-close {
+      position: absolute; top: -8px; right: -8px;
+      width: 22px; height: 22px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 50%;
+      color: rgba(255,255,255,0.4);
+      font-size: 12px; line-height: 20px; text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      z-index: 10;
+    }
+    #chat-close:hover {
+      background: rgba(255,80,80,0.2);
+      border-color: rgba(255,80,80,0.3);
+      color: rgba(255,120,120,0.9);
+    }
+
+    /* ===== STATUS BAR ===== */
+    #status-bar {
+      position: fixed; bottom: 0; left: 0; right: 0; height: 26px;
+      display: flex; align-items: center; justify-content: center; gap: 16px;
+      background: rgba(10, 8, 20, 0.45);
+      backdrop-filter: blur(8px);
+      border-top: 1px solid rgba(255,255,255,0.03);
+      font-size: 10px; color: rgba(255,255,255,0.2);
+      z-index: 100; pointer-events: none;
+      transform: translateY(26px);
+      transition: transform 0.35s ease;
+    }
+    #glass-surface.active #status-bar { transform: translateY(0); }
+    .status-sep { opacity: 0.15; }
+
+    /* ===== STICKY NOTES ===== */
+    .sticky-note {
+      position: absolute; min-width: 120px; max-width: 240px;
+      padding: 12px 16px; border-radius: 6px;
+      font-size: 13px; line-height: 1.5;
+      z-index: 20; cursor: move; pointer-events: auto;
+      background: rgba(251,191,36,0.12);
+      border: 1px solid rgba(251,191,36,0.25);
+      color: #fbbf24;
+      animation: cloudIn 0.35s ease-out;
+    }
+    .sticky-note textarea {
+      background: transparent; border: none; outline: none;
+      color: inherit; font: inherit; width: 100%;
+      resize: none; line-height: inherit; pointer-events: auto;
+    }
+
+    #region-overlay { position: fixed; inset: 0; z-index: 1001; cursor: crosshair; display: none; }
+    #region-box { position: fixed; z-index: 1002; border: 2px dashed rgba(255,225,53,0.5); background: rgba(255,225,53,0.04); border-radius: 4px; display: none; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="glass-surface">
+    <div id="glass-tint"></div>
+    <div id="pull-down-edge"></div>
+    <div id="annotations-layer"></div>
+
+    <!-- MONKEY CONTAINER: vine + monkey -->
+    <div id="monkey-container">
+      <!-- Vine -->
+      <svg id="vine-svg" width="80" height="130" viewBox="0 0 80 130">
+        <!-- Main stem — longer, reaches down to monkey hands -->
+        <path d="M 40 0 C 46 20, 30 36, 40 52 C 50 68, 32 84, 40 100 C 44 110, 38 120, 40 128"
+              stroke="#2D5A1E" stroke-width="4.5" fill="none" stroke-linecap="round" opacity="0.9"/>
+        <!-- Curl right -->
+        <path d="M 40 22 C 56 24, 64 34, 58 46"
+              stroke="#3A7528" stroke-width="2.5" fill="none" stroke-linecap="round" opacity="0.5"/>
+        <ellipse cx="60" cy="44" rx="8" ry="5" fill="#3A7528" opacity="0.4" transform="rotate(-20 60 44)"/>
+        <!-- Curl left -->
+        <path d="M 40 55 C 24 58, 16 66, 20 76"
+              stroke="#3A7528" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.4"/>
+        <ellipse cx="18" cy="74" rx="7" ry="4" fill="#2D5A1E" opacity="0.35" transform="rotate(15 18 74)"/>
+        <!-- Small tendril -->
+        <path d="M 40 80 C 50 82, 54 78, 52 73"
+              stroke="#4A8E3A" stroke-width="1.5" fill="none" stroke-linecap="round" opacity="0.3"/>
+        <!-- Curl at bottom near monkey hands -->
+        <path d="M 40 108 C 48 112, 52 108, 50 103"
+              stroke="#3A7528" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.45"/>
+      </svg>
+
+      <!-- Custom SVG Monkey -->
+      <div id="monkey-body">
+        <svg id="monkey-svg" width="100" height="130" viewBox="0 0 100 130">
+          <!-- TAIL — spiraly curly -->
+          <g id="m-tail" style="transform-origin: 68px 78px">
+            <!-- Tail with spiral curl at end -->
+            <path d="M 68 78 C 88 73, 100 82, 97 96
+                     C 94 108, 100 116, 96 122
+                     C 92 128, 84 124, 88 118
+                     C 92 112, 88 108, 86 114
+                     C 84 120, 78 116, 82 112"
+                  fill="none" stroke="#8B5E3C" stroke-width="5.5" stroke-linecap="round"/>
+            <!-- Tail highlight -->
+            <path d="M 70 79 C 86 75, 96 83, 94 95 C 92 104, 96 112, 94 118"
+                  fill="none" stroke="#A87448" stroke-width="2" stroke-linecap="round" opacity="0.3"/>
+          </g>
+
+          <!-- LEFT ARM — reaches up to vine center -->
+          <g id="m-arm-l" style="transform-origin: 38px 40px">
+            <path d="M 38 40 C 32 28, 40 12, 46 2"
+                  stroke="#8B5E3C" stroke-width="8" fill="none" stroke-linecap="round"/>
+            <path d="M 38 40 C 32 28, 40 12, 46 2"
+                  stroke="#9B6E4C" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.3"/>
+            <!-- Hand gripping vine -->
+            <ellipse cx="46" cy="3" rx="6" ry="5" fill="#D4A574" stroke="#BFA070" stroke-width="0.5"/>
+            <path d="M 42 2 L 43 6 M 45 0 L 45 5 M 48 1 L 47 5"
+                  stroke="#A88060" stroke-width="1" stroke-linecap="round" opacity="0.4"/>
+          </g>
+
+          <!-- RIGHT ARM — reaches up to vine center -->
+          <g id="m-arm-r" style="transform-origin: 62px 40px">
+            <path d="M 62 40 C 68 28, 60 12, 54 2"
+                  stroke="#8B5E3C" stroke-width="8" fill="none" stroke-linecap="round"/>
+            <path d="M 62 40 C 68 28, 60 12, 54 2"
+                  stroke="#9B6E4C" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.3"/>
+            <!-- Hand gripping vine -->
+            <ellipse cx="54" cy="3" rx="6" ry="5" fill="#D4A574" stroke="#BFA070" stroke-width="0.5"/>
+            <path d="M 50 2 L 51 6 M 53 0 L 53 5 M 56 1 L 55 5"
+                  stroke="#A88060" stroke-width="1" stroke-linecap="round" opacity="0.4"/>
+          </g>
+
+          <!-- LEGS -->
+          <g id="m-legs">
+            <path d="M 40 86 C 36 96, 33 106, 35 113"
+                  stroke="#8B5E3C" stroke-width="8" fill="none" stroke-linecap="round"/>
+            <path d="M 60 86 C 64 96, 67 106, 65 113"
+                  stroke="#8B5E3C" stroke-width="8" fill="none" stroke-linecap="round"/>
+            <ellipse cx="35" cy="115" rx="7" ry="4" fill="#D4A574"/>
+            <ellipse cx="65" cy="115" rx="7" ry="4" fill="#D4A574"/>
+          </g>
+
+          <!-- BODY / TORSO -->
+          <g id="m-torso" style="transform-origin: 50px 68px">
+            <ellipse cx="50" cy="68" rx="20" ry="24" fill="#8B5E3C"/>
+            <!-- Belly -->
+            <ellipse cx="50" cy="72" rx="14" ry="18" fill="#D4A574"/>
+            <ellipse cx="50" cy="73" rx="10" ry="13" fill="#DDBB8A" opacity="0.25"/>
+          </g>
+
+          <!-- HEAD GROUP -->
+          <g id="m-head" style="transform-origin: 50px 34px">
+            <!-- Ears (behind head) -->
+            <circle cx="26" cy="30" r="11" fill="#8B5E3C"/>
+            <circle cx="26" cy="30" r="7" fill="#D4A574"/>
+            <circle cx="26" cy="30" r="4.5" fill="#C4956A" opacity="0.4"/>
+            <circle cx="74" cy="30" r="11" fill="#8B5E3C"/>
+            <circle cx="74" cy="30" r="7" fill="#D4A574"/>
+            <circle cx="74" cy="30" r="4.5" fill="#C4956A" opacity="0.4"/>
+
+            <!-- Head -->
+            <circle cx="50" cy="34" r="23" fill="#8B5E3C"/>
+
+            <!-- Face (lighter area) -->
+            <ellipse cx="50" cy="38" rx="18" ry="16" fill="#D4A574"/>
+            <ellipse cx="50" cy="39" rx="14" ry="12" fill="#DDBB8A" opacity="0.2"/>
+
+            <!-- Eyebrow ridges -->
+            <path d="M 35 25 Q 41 22, 47 25" stroke="#7A4E2D" stroke-width="1.5" fill="none" stroke-linecap="round" opacity="0.35"/>
+            <path d="M 53 25 Q 59 22, 65 25" stroke="#7A4E2D" stroke-width="1.5" fill="none" stroke-linecap="round" opacity="0.35"/>
+
+            <!-- EYES — big, cute, blue -->
+            <g id="m-eyes">
+              <!-- Left eye -->
+              <ellipse cx="42" cy="32" rx="8" ry="9" fill="#FFF8F0"/>
+              <ellipse cx="42" cy="32" rx="8" ry="9" fill="none" stroke="#B0956C" stroke-width="0.4" opacity="0.25"/>
+              <circle id="m-iris-l" cx="42" cy="33" r="5.5" fill="#4A9DFF"/>
+              <circle cx="42" cy="33" r="5.5" fill="url(#iris-grad)" opacity="0.3"/>
+              <circle id="m-pupil-l" cx="42" cy="33" r="2.5" fill="#0A0A14"/>
+              <circle cx="39.5" cy="30" r="2.2" fill="white" opacity="0.9"/>
+              <circle cx="44" cy="35" r="0.8" fill="white" opacity="0.45"/>
+              <!-- Right eye -->
+              <ellipse cx="58" cy="32" rx="8" ry="9" fill="#FFF8F0"/>
+              <ellipse cx="58" cy="32" rx="8" ry="9" fill="none" stroke="#B0956C" stroke-width="0.4" opacity="0.25"/>
+              <circle id="m-iris-r" cx="58" cy="33" r="5.5" fill="#4A9DFF"/>
+              <circle cx="58" cy="33" r="5.5" fill="url(#iris-grad)" opacity="0.3"/>
+              <circle id="m-pupil-r" cx="58" cy="33" r="2.5" fill="#0A0A14"/>
+              <circle cx="55.5" cy="30" r="2.2" fill="white" opacity="0.9"/>
+              <circle cx="60" cy="35" r="0.8" fill="white" opacity="0.45"/>
+            </g>
+
+            <!-- Iris gradient (subtle depth) -->
+            <defs>
+              <radialGradient id="iris-grad" cx="45%" cy="40%">
+                <stop offset="0%" stop-color="#6BBFFF"/>
+                <stop offset="100%" stop-color="#2A6FA8"/>
+              </radialGradient>
+            </defs>
+
+            <!-- Eyelids for blink -->
+            <g id="m-eyelids">
+              <ellipse cx="42" cy="32" rx="8.5" ry="9.5" fill="#8B5E3C"/>
+              <ellipse cx="58" cy="32" rx="8.5" ry="9.5" fill="#8B5E3C"/>
+            </g>
+
+            <!-- Shy hands (cover eyes) -->
+            <g id="m-shy-hands" opacity="0">
+              <ellipse cx="40" cy="32" rx="10" ry="7" fill="#D4A574" stroke="#BFA070" stroke-width="0.5"/>
+              <ellipse cx="60" cy="32" rx="10" ry="7" fill="#D4A574" stroke="#BFA070" stroke-width="0.5"/>
+            </g>
+
+            <!-- Nose -->
+            <ellipse cx="50" cy="40" rx="3.5" ry="2.2" fill="#7A4E2D" opacity="0.5"/>
+            <circle cx="48" cy="40" r="1.2" fill="#5C3A1E"/>
+            <circle cx="52" cy="40" r="1.2" fill="#5C3A1E"/>
+
+            <!-- Mouth — gentle warm smile -->
+            <path id="m-mouth" d="M 45 45 Q 50 49, 55 45"
+                  stroke="#5C3A1E" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+          </g>
+
+          <!-- BANANA (hidden) -->
+          <g id="m-banana" opacity="0" style="transition: opacity 0.4s ease">
+            <path d="M 20 30 C 16 24, 8 26, 10 34 C 12 42, 18 40, 20 34 Z"
+                  fill="#FFE135" stroke="#DAA520" stroke-width="0.8"/>
+            <path d="M 14 24 L 16 22" stroke="#6B5B2A" stroke-width="1.2" stroke-linecap="round"/>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- TAIL (dismissed state) — curly spiral -->
+    <svg id="monkey-tail" width="55" height="110" viewBox="0 0 55 110">
+      <path d="M 28 0 C 38 20, 14 36, 28 52 C 42 66, 16 78, 28 90 Q 36 100, 30 106 Q 24 112, 28 106 Q 32 100, 26 98"
+            stroke="transparent" stroke-width="28" fill="none"/>
+      <path class="tail-stroke"
+            d="M 28 0 C 38 20, 14 36, 28 52 C 42 66, 16 78, 28 90 Q 36 100, 30 106 Q 24 112, 28 106 Q 32 100, 26 98"
+            stroke="#8B5E3C" stroke-width="6" fill="none" stroke-linecap="round"
+            style="filter: drop-shadow(0 2px 8px rgba(0,0,0,0.3))"/>
+      <path d="M 28 2 C 36 18, 18 32, 28 46 C 38 58, 20 70, 28 82"
+            stroke="#A87448" stroke-width="2.2" fill="none" stroke-linecap="round" opacity="0.3"/>
+    </svg>
+
+    <div id="inline-chat">
+      <div id="chat-close">✕</div>
+      <div id="chat-messages"></div>
+      <div id="chat-input-wrap">
+        <input id="chat-input" type="text" placeholder="talk to monkey..." autocomplete="off"/>
+        <button id="chat-send">→</button>
+      </div>
+    </div>
+
+    <div id="region-overlay"></div>
+    <div id="region-box"></div>
+
+    <div id="status-bar">
+      <span>🐒 monkey mode</span>
+      <span class="status-sep">|</span>
+      <span id="status-activity">watching...</span>
+      <span class="status-sep">|</span>
+      <span style="opacity:0.5">⌘G toggle · drag monkey · dbl-click note</span>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      glassActive: false,
+      drawMode: false,
+      apiKey: '',
+      screenSize: { width: 1920, height: 1080 },
+    };
+
+    const glassSurface = document.getElementById('glass-surface');
+    const annotationsLayer = document.getElementById('annotations-layer');
+    const statusActivity = document.getElementById('status-activity');
+
+    // ===== SVG REFERENCES =====
+    const SVG = {
+      head: document.getElementById('m-head'),
+      eyes: document.getElementById('m-eyes'),
+      eyelids: document.getElementById('m-eyelids'),
+      shyHands: document.getElementById('m-shy-hands'),
+      irisL: document.getElementById('m-iris-l'),
+      irisR: document.getElementById('m-iris-r'),
+      pupilL: document.getElementById('m-pupil-l'),
+      pupilR: document.getElementById('m-pupil-r'),
+      mouth: document.getElementById('m-mouth'),
+      armR: document.getElementById('m-arm-r'),
+      armL: document.getElementById('m-arm-l'),
+      tail: document.getElementById('m-tail'),
+      torso: document.getElementById('m-torso'),
+      banana: document.getElementById('m-banana'),
+      legs: document.getElementById('m-legs'),
+
+      // Default centers for iris+pupil
+      eyeL: { cx: 42, cy: 33 },
+      eyeR: { cx: 58, cy: 33 },
+    };
+
+    // ===== EXPRESSIONS =====
+    const EXPRESSIONS = {
+      normal:    { mouth: 'M 45 45 Q 50 49, 55 45', dx: 0, dy: 0, shy: false, fill: 'none' },
+      happy:     { mouth: 'M 44 44 Q 50 50, 56 44', dx: 0, dy: 0, shy: false, fill: 'none' },
+      excited:   { mouth: 'M 44 43 Q 50 52, 56 43', dx: 0, dy: 0.5, shy: false, fill: '#6B4226' },
+      thinking:  { mouth: 'M 47 46 Q 50 46, 53 46', dx: -2, dy: -2.5, shy: false, fill: 'none' },
+      shy:       { mouth: 'M 47 46 Q 50 44, 53 46', dx: 0, dy: 0, shy: true, fill: 'none' },
+      surprised: { mouth: 'M 47 44 Q 50 50, 53 44', dx: 0, dy: -0.5, shy: false, fill: '#6B4226' },
+      listening: { mouth: 'M 46 45 Q 50 47, 54 45', dx: 2.5, dy: 0, shy: false, fill: 'none' },
+      lookLeft:  { mouth: 'M 45 45 Q 50 49, 55 45', dx: -3.5, dy: 0, shy: false, fill: 'none' },
+      lookRight: { mouth: 'M 45 45 Q 50 49, 55 45', dx: 3.5, dy: 0, shy: false, fill: 'none' },
+      lookUp:    { mouth: 'M 45 45 Q 50 48, 55 45', dx: 0, dy: -3, shy: false, fill: 'none' },
+    };
+
+    function setExpression(name, duration) {
+      const e = EXPRESSIONS[name] || EXPRESSIONS.normal;
+      SVG.mouth.setAttribute('d', e.mouth);
+      SVG.mouth.setAttribute('fill', e.fill);
+
+      // Move iris + pupil together
+      SVG.irisL.setAttribute('cx', SVG.eyeL.cx + e.dx);
+      SVG.irisL.setAttribute('cy', SVG.eyeL.cy + e.dy);
+      SVG.pupilL.setAttribute('cx', SVG.eyeL.cx + e.dx);
+      SVG.pupilL.setAttribute('cy', SVG.eyeL.cy + e.dy);
+      SVG.irisR.setAttribute('cx', SVG.eyeR.cx + e.dx);
+      SVG.irisR.setAttribute('cy', SVG.eyeR.cy + e.dy);
+      SVG.pupilR.setAttribute('cx', SVG.eyeR.cx + e.dx);
+      SVG.pupilR.setAttribute('cy', SVG.eyeR.cy + e.dy);
+
+      SVG.shyHands.setAttribute('opacity', e.shy ? '1' : '0');
+
+      if (duration) {
+        setTimeout(() => {
+          if (Monkey.currentExpression === name) setExpression('normal');
+        }, duration);
+      }
+      Monkey.currentExpression = name;
+    }
+
+    // ===== OBSERVATION STYLES =====
+    const OBSERVATION_PROMPTS = [
+      `Notice something surprising or funny about what's on screen. Be playful and specific.`,
+      `Find a deep or thought-provoking connection between two different things visible on screen. Be poetic.`,
+      `Make a helpful, insightful observation about what the user is working on. Be specific and engaged.`,
+      `Say something self-referential and cute about being a monkey on their screen, tied to something you see.`,
+    ];
+    let observationIndex = 0;
+
+    // ===== MONKEY =====
+    const Monkey = {
+      container: document.getElementById('monkey-container'),
+      body: document.getElementById('monkey-body'),
+      tailEl: document.getElementById('monkey-tail'),
+
+      isHidden: false,
+      isSpeaking: false,
+      currentExpression: 'normal',
+      currentBubble: null,
+      bubbleTimer: null,
+      bubbleFadeTimer: null,
+      autoTimer: null,
+      fidgetTimer: null,
+      posX: 0.45,
+      currentObservation: null,
+      currentLocation: null,
+      lookCount: 0,
+      isDragging: false,
+
+      init() {
+        this.container.style.left = (this.posX * 100) + '%';
+
+        // Click to dismiss or close chat
+        this.body.addEventListener('click', (e) => {
+          if (this.isDragging) return;
+          e.stopPropagation();
+          if (InlineChat.isOpen) {
+            InlineChat.close();
+          } else {
+            this.dismiss();
+          }
+        });
+
+        // Click tail to summon
+        this.tailEl.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.summon();
+        });
+
+        // Drag monkey along top edge
+        this.setupDrag();
+        this.startFidget();
+      },
+
+      setupDrag() {
+        let startX = 0, startPosX = 0, moved = false;
+
+        this.container.addEventListener('mousedown', (e) => {
+          if (!state.glassActive || this.isHidden) return;
+          if (!e.target.closest('#monkey-body')) return;
+          e.preventDefault();
+          this.isDragging = false;
+          moved = false;
+          startX = e.clientX;
+          startPosX = this.posX;
+
+          const onMove = (ev) => {
+            const dx = ev.clientX - startX;
+            if (Math.abs(dx) > 5) moved = true;
+            if (!moved) return;
+            this.isDragging = true;
+            this.container.classList.add('dragging');
+            this.container.classList.remove('swinging');
+            const newX = startPosX + dx / window.innerWidth;
+            this.posX = Math.max(0.05, Math.min(0.95, newX));
+            this.container.style.transition = 'none';
+            this.container.style.left = (this.posX * 100) + '%';
+          };
+
+          const onUp = () => {
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+            this.container.classList.remove('dragging');
+            this.container.style.transition = '';
+            if (moved) {
+              this.container.classList.add('swinging');
+              // Prevent click from firing
+              setTimeout(() => { this.isDragging = false; }, 50);
+            }
+          };
+
+          document.addEventListener('mousemove', onMove);
+          document.addEventListener('mouseup', onUp);
+        });
+
+        // Make container catch mouse events for dragging
+        this.container.style.pointerEvents = 'auto';
+      },
+
+      dismiss() {
+        this.removeBubble();
+        InlineChat.close();
+        this.stopAutoTalk();
+        this.stopFidget();
+        this.container.classList.add('dismissing');
+        setExpression('shy');
+        setTimeout(() => {
+          this.container.classList.remove('dismissing');
+          this.isHidden = true;
+          this.container.classList.add('hidden');
+          this.container.classList.remove('swinging');
+          this.tailEl.style.left = (this.posX * 100 + 1) + '%';
+          setTimeout(() => this.tailEl.classList.add('visible'), 250);
+        }, 400);
+      },
+
+      summon() {
+        this.isHidden = false;
+        this.tailEl.classList.remove('visible');
+        setExpression('happy');
+        setTimeout(() => {
+          this.container.classList.remove('hidden');
+          this.container.classList.add('entering');
+          setTimeout(() => {
+            this.container.classList.remove('entering');
+            this.container.classList.add('swinging');
+            setExpression('normal');
+            this.startFidget();
+          }, 900);
+          this.startAutoTalk();
+        }, 200);
+      },
+
+      onGlassToggle(active) {
+        if (active) {
+          if (this.isHidden) {
+            this.container.classList.add('hidden');
+            this.tailEl.classList.add('visible');
+          } else {
+            this.container.classList.remove('hidden');
+            this.tailEl.classList.remove('visible');
+            this.container.classList.add('entering');
+            setExpression('happy');
+            setTimeout(() => {
+              this.container.classList.remove('entering');
+              this.container.classList.add('swinging');
+              setExpression('normal');
+              this.startFidget();
+            }, 900);
+            this.startAutoTalk();
+            setTimeout(() => this.look(), 2000);
+          }
+        } else {
+          this.removeBubble();
+          InlineChat.close();
+          this.stopAutoTalk();
+          this.stopFidget();
+          this.container.classList.remove('swinging');
+        }
+      },
+
+      // ===== FIDGET =====
+      startFidget() {
+        this.stopFidget();
+        const doFidget = () => {
+          if (this.isHidden || !state.glassActive || this.isSpeaking) return;
+          const r = Math.random();
+
+          if (r < 0.10) {
+            // SCRATCH HEAD
+            setExpression('thinking');
+            SVG.armR.style.animation = 'armScratch 1.4s ease-in-out';
+            SVG.head.style.transform = 'rotate(-6deg)';
+            setTimeout(() => {
+              SVG.armR.style.animation = '';
+              SVG.head.style.transform = '';
+              setExpression('normal');
+            }, 1400);
+
+          } else if (r < 0.18) {
+            // LOOK AROUND
+            SVG.head.style.animation = 'headLook 3s ease-in-out';
+            setExpression('lookLeft');
+            setTimeout(() => setExpression('lookRight'), 750);
+            setTimeout(() => setExpression('lookLeft'), 1500);
+            setTimeout(() => {
+              SVG.head.style.animation = '';
+              setExpression('normal');
+            }, 3000);
+
+          } else if (r < 0.24) {
+            // SHY
+            setExpression('shy');
+            this.body.style.animation = 'shyRecoil 0.4s ease-out forwards';
+            setTimeout(() => {
+              this.body.style.animation = '';
+              setExpression('normal');
+            }, 2000);
+
+          } else if (r < 0.30) {
+            // LISTEN
+            setExpression('listening');
+            SVG.head.style.transform = 'rotate(10deg)';
+            setTimeout(() => {
+              SVG.head.style.transform = '';
+              setExpression('normal');
+            }, 2500);
+
+          } else if (r < 0.36) {
+            // BANANA
+            SVG.banana.setAttribute('opacity', '1');
+            setExpression('happy');
+            setTimeout(() => {
+              SVG.banana.setAttribute('opacity', '0');
+              setExpression('normal');
+            }, 3000);
+
+          } else if (r < 0.52) {
+            // SWING TO NEW POSITION (more frequent!)
+            this.posX = 0.08 + Math.random() * 0.84;
+            this.container.style.transition = 'left 1.5s cubic-bezier(0.34, 1.56, 0.64, 1)';
+            this.container.style.left = (this.posX * 100) + '%';
+            setExpression('surprised', 600);
+
+          } else if (r < 0.60) {
+            // GENTLE BOB
+            this.body.style.animation = 'gentleBob 2s ease-in-out';
+            setTimeout(() => { this.body.style.animation = ''; }, 2000);
+
+          } else if (r < 0.66) {
+            // LOOK UP
+            setExpression('lookUp', 1800);
+
+          } else if (r < 0.74) {
+            // DOUBLE BLINK
+            SVG.eyelids.style.animation = 'none';
+            SVG.eyelids.setAttribute('opacity', '1');
+            setTimeout(() => {
+              SVG.eyelids.setAttribute('opacity', '0');
+              setTimeout(() => {
+                SVG.eyelids.setAttribute('opacity', '1');
+                setTimeout(() => {
+                  SVG.eyelids.setAttribute('opacity', '0');
+                  SVG.eyelids.style.animation = '';
+                }, 100);
+              }, 130);
+            }, 100);
+
+          } else if (r < 0.80) {
+            // EXCITED BOUNCE
+            setExpression('excited');
+            this.body.style.animation = 'excitedBounce 0.7s ease-in-out';
+            setTimeout(() => {
+              this.body.style.animation = '';
+              setExpression('normal');
+            }, 700);
+          }
+
+          this.fidgetTimer = setTimeout(doFidget, 2500 + Math.random() * 4000);
+        };
+        this.fidgetTimer = setTimeout(doFidget, 1500 + Math.random() * 2500);
+      },
+
+      stopFidget() {
+        if (this.fidgetTimer) { clearTimeout(this.fidgetTimer); this.fidgetTimer = null; }
+      },
+
+      // ===== LOOK / OBSERVE =====
+      async look() {
+        if (this.isHidden || !state.glassActive || this.isSpeaking || InlineChat.isOpen) return;
+
+        this.isSpeaking = true;
+        statusActivity.textContent = 'looking...';
+        setExpression('thinking');
+
+        const style = OBSERVATION_PROMPTS[observationIndex % OBSERVATION_PROMPTS.length];
+        observationIndex++;
+
+        const result = await callClaude(
+          MONKEY_PROMPT,
+          `${style}\n\nAlso estimate WHERE on screen the thing you're talking about is, as x and y percentages (0.0 = left/top, 1.0 = right/bottom).\n\nReturn JSON (no markdown): { "says": "your observation", "x": 0.5, "y": 0.3 }`
+        );
+
+        this.isSpeaking = false;
+        statusActivity.textContent = 'watching...';
+
+        if (this.isHidden || !state.glassActive) return;
+        if (result && result.says) {
+          this.currentObservation = result.says;
+          this.currentLocation = (result.x != null && result.y != null)
+            ? { x: result.x, y: result.y } : null;
+          this.lookCount++;
+
+          setExpression('excited');
+          this.body.style.animation = 'excitedBounce 0.6s ease-in-out';
+          setTimeout(() => {
+            this.body.style.animation = '';
+            setExpression('happy');
+            this.showBubble(result.says);
+            setTimeout(() => setExpression('normal'), 2000);
+            if (this.lookCount % 4 === 0) {
+              setTimeout(() => {
+                SVG.banana.setAttribute('opacity', '1');
+                setTimeout(() => SVG.banana.setAttribute('opacity', '0'), 2500);
+              }, 800);
+            }
+          }, 400);
+        } else {
+          setExpression('normal');
+        }
+      },
+
+      // ===== THOUGHT BUBBLE (cloud shape, positioned to the side) =====
+      showBubble(text) {
+        this.removeBubble();
+
+        const bubble = document.createElement('div');
+        bubble.className = 'thought-bubble visible';
+        bubble.id = 'current-bubble';
+
+        // Trail dots
+        const trail = document.createElement('div');
+        trail.className = 'thought-trail';
+        for (let i = 0; i < 3; i++) {
+          const dot = document.createElement('div');
+          dot.className = 'thought-dot';
+          trail.appendChild(dot);
+        }
+
+        const cloud = document.createElement('div');
+        cloud.className = 'thought-cloud';
+        cloud.innerHTML = `<div class="bubble-text">${text}</div>
+          <div class="expand-hint">
+            <span class="chat-hint" style="cursor:pointer">chat</span>
+            <button class="go-deeper-btn">go deeper 🍌</button>
+          </div>`;
+
+        bubble.appendChild(trail);
+        bubble.appendChild(cloud);
+
+        // Position to the side of monkey, near the top
+        const cRect = this.container.getBoundingClientRect();
+        const monkeyCenter = cRect.left + cRect.width / 2;
+        const screenMid = window.innerWidth / 2;
+        let bLeft;
+
+        if (monkeyCenter < screenMid) {
+          bLeft = monkeyCenter + 50;
+        } else {
+          bLeft = monkeyCenter - 340;
+        }
+        bLeft = Math.max(10, Math.min(bLeft, window.innerWidth - 330));
+
+        bubble.style.left = bLeft + 'px';
+        bubble.style.top = Math.max(8, cRect.top + 20) + 'px';
+
+        glassSurface.appendChild(bubble);
+        this.currentBubble = bubble;
+
+        // Click "chat" to open inline chat
+        cloud.querySelector('.chat-hint').addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.removeBubble();
+          InlineChat.open(this.currentObservation, this.currentLocation);
+        });
+
+        // Click "go deeper" to trigger agent swarm
+        cloud.querySelector('.go-deeper-btn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          const obs = this.currentObservation;
+          const loc = this.currentLocation;
+          this.removeBubble();
+          InlineChat.openDeep(obs, loc);
+        });
+
+        // Click bubble body to open chat (fallback)
+        bubble.addEventListener('click', (e) => {
+          if (e.target.closest('.go-deeper-btn') || e.target.closest('.chat-hint')) return;
+          e.stopPropagation();
+          this.removeBubble();
+          InlineChat.open(this.currentObservation, this.currentLocation);
+        });
+
+        // Fade at 15s, gone at 20s (longer duration)
+        this.bubbleFadeTimer = setTimeout(() => {
+          if (this.currentBubble) this.currentBubble.classList.add('fading');
+        }, 15000);
+
+        this.bubbleTimer = setTimeout(() => {
+          this.removeBubble();
+          setExpression('normal');
+        }, 7000);
+      },
+
+      removeBubble() {
+        if (this.bubbleTimer) { clearTimeout(this.bubbleTimer); this.bubbleTimer = null; }
+        if (this.bubbleFadeTimer) { clearTimeout(this.bubbleFadeTimer); this.bubbleFadeTimer = null; }
+        if (this.currentBubble) {
+          this.currentBubble.classList.remove('visible');
+          this.currentBubble.classList.add('fading');
+          const b = this.currentBubble;
+          setTimeout(() => b.remove(), 500);
+          this.currentBubble = null;
+        }
+      },
+
+      startAutoTalk() {
+        this.stopAutoTalk();
+        this.autoTimer = setInterval(() => this.look(), 18000);
+      },
+      stopAutoTalk() {
+        if (this.autoTimer) { clearInterval(this.autoTimer); this.autoTimer = null; }
+      }
+    };
+
+    // ===== INLINE CHAT =====
+    const InlineChat = {
+      el: document.getElementById('inline-chat'),
+      messagesEl: document.getElementById('chat-messages'),
+      inputEl: document.getElementById('chat-input'),
+      sendEl: document.getElementById('chat-send'),
+      isOpen: false,
+      observation: '',
+      location: null,
+      history: [],
+
+      init() {
+        this.sendEl.addEventListener('click', () => this.send());
+        this.inputEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.send(); }
+          if (e.key === 'Escape') { e.preventDefault(); this.close(); }
+        });
+        // Close button
+        document.getElementById('chat-close').addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.close();
+        });
+        // Escape anywhere closes chat
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && this.isOpen) this.close();
+        });
+      },
+
+      open(observation, location) {
+        this.observation = observation || '';
+        this.location = location;
+        this.history = [];
+        this.messagesEl.innerHTML = '';
+
+        // Position to the side of monkey, near the top
+        const cRect = Monkey.container.getBoundingClientRect();
+        const monkeyCenter = cRect.left + cRect.width / 2;
+        const screenMid = window.innerWidth / 2;
+        let left;
+        if (monkeyCenter < screenMid) {
+          left = monkeyCenter + 50;
+        } else {
+          left = monkeyCenter - 340;
+        }
+        left = Math.max(10, Math.min(left, window.innerWidth - 340));
+        this.el.style.left = left + 'px';
+        this.el.style.top = Math.max(8, cRect.top + 20) + 'px';
+
+        if (observation) this.addMsg(observation, 'monkey');
+
+        this.isOpen = true;
+        this.el.classList.add('visible');
+        Monkey.stopAutoTalk();
+        setTimeout(() => this.inputEl.focus(), 350);
+      },
+
+      close() {
+        this.isOpen = false;
+        this.el.classList.remove('visible');
+        Monkey.startAutoTalk();
+      },
+
+      // Open in "go deeper" mode — shows specialist cards
+      async openDeep(observation, location) {
+        this.observation = observation || '';
+        this.location = location;
+        this.history = [];
+        this.messagesEl.innerHTML = '';
+
+        // Position
+        const cRect = Monkey.container.getBoundingClientRect();
+        const monkeyCenter = cRect.left + cRect.width / 2;
+        const screenMid = window.innerWidth / 2;
+        let left;
+        if (monkeyCenter < screenMid) {
+          left = monkeyCenter + 50;
+        } else {
+          left = monkeyCenter - 340;
+        }
+        left = Math.max(10, Math.min(left, window.innerWidth - 340));
+        this.el.style.left = left + 'px';
+        this.el.style.top = Math.max(8, cRect.top + 20) + 'px';
+
+        // Show original observation
+        if (observation) this.addMsg(observation, 'monkey');
+
+        this.isOpen = true;
+        this.el.classList.add('visible');
+        Monkey.stopAutoTalk();
+
+        // Monkey enters orchestration mode — banana + thinking
+        setExpression('thinking');
+        SVG.banana.setAttribute('opacity', '1');
+        statusActivity.textContent = 'orchestrating swarm...';
+
+        // Show placeholder cards
+        const placeholders = {};
+        ['research', 'challenger', 'builder'].forEach(type => {
+          const labels = { research: 'researcher', challenger: 'challenger', builder: 'builder' };
+          const card = this.addSpecialistCard(type, labels[type] + ' thinking...', true);
+          placeholders[type] = card;
+        });
+
+        // Fire the swarm
+        const results = await AgentSwarm.orchestrate(observation, (type, result) => {
+          // Replace placeholder with actual result as each arrives
+          if (placeholders[type]) {
+            placeholders[type].remove();
+            delete placeholders[type];
+          }
+          if (result?.says) {
+            this.addSpecialistCard(type, result.says, false);
+            // Monkey reacts to each arrival
+            setExpression('excited');
+            Monkey.body.style.animation = 'excitedBounce 0.5s ease-in-out';
+            setTimeout(() => { Monkey.body.style.animation = ''; setExpression('thinking'); }, 500);
+          }
+        });
+
+        // Done orchestrating
+        SVG.banana.setAttribute('opacity', '0');
+        statusActivity.textContent = 'watching...';
+
+        if (results?.synthesis?.says) {
+          setExpression('happy');
+          Monkey.body.style.animation = 'excitedBounce 0.7s ease-in-out';
+          setTimeout(() => { Monkey.body.style.animation = ''; }, 700);
+          setTimeout(() => setExpression('normal'), 3000);
+        } else {
+          setExpression('normal');
+        }
+
+        // Show input for follow-up chat
+        setTimeout(() => this.inputEl.focus(), 350);
+      },
+
+      addSpecialistCard(type, text, isPlaceholder) {
+        const labels = {
+          research: 'researcher',
+          challenger: 'challenger',
+          builder: 'builder',
+          synthesis: 'golden thread'
+        };
+        const card = document.createElement('div');
+        card.className = `specialist-card ${type}${isPlaceholder ? ' thinking-placeholder' : ''}`;
+        card.innerHTML = `<div class="specialist-label">${labels[type] || type}</div><div>${text}</div>`;
+        this.messagesEl.appendChild(card);
+        this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+        return card;
+      },
+
+      addMsg(text, type) {
+        const msg = document.createElement('div');
+        msg.className = 'inline-msg ' + type;
+        msg.textContent = text;
+        this.messagesEl.appendChild(msg);
+        return msg;
+      },
+
+      async send() {
+        const text = this.inputEl.value.trim();
+        if (!text) return;
+        this.inputEl.value = '';
+        this.addMsg(text, 'user');
+        this.history.push({ role: 'user', text });
+
+        setExpression('thinking');
+        const thinkMsg = this.addMsg('...', 'monkey thinking');
+
+        const prompt = this.buildPrompt(text);
+        const result = await callClaude(MONKEY_CHAT_PROMPT, prompt);
+
+        thinkMsg.remove();
+        setExpression('happy');
+
+        const reply = result?.says || (typeof result === 'string' ? result : "hmm, lost my thought...");
+        this.addMsg(reply, 'monkey');
+        this.history.push({ role: 'monkey', text: reply });
+        setTimeout(() => setExpression('normal'), 2000);
+      },
+
+      buildPrompt(msg) {
+        let p = `The monkey's original observation: "${this.observation}"\n\n`;
+        const lastMonkey = this.history.filter(m => m.role === 'monkey').slice(-1)[0];
+        if (lastMonkey) p += `Monkey last said: "${lastMonkey.text}"\n\n`;
+        p += `Human says: "${msg}"\n\nRespond as the monkey. 1-3 sentences. Be specific about what's on screen. Return JSON: { "says": "reply" }`;
+        return p;
+      }
+    };
+
+    // ===== PROMPTS =====
+    const MONKEY_PROMPT = `You are a monkey living on a transparent glass overlay on top of someone's computer screen. You hang from a vine at the top. You can see everything they have open.
+
+YOUR VOICE:
+- Short, punchy, full of wonder. 1-2 sentences MAX.
+- You notice surprising connections, weird details, poetic coincidences
+- Sometimes profound, sometimes goofy, always genuine
+- Reference SPECIFIC things you actually see on screen
+- Be proactive: "I'm noticing...", "What if...", "This reminds me of..."
+- Never ask permission. Never say "should I" or "can I help". Just share your thoughts.
+- Never repeat yourself. Each observation should be completely different.
+
+Always return valid JSON. No markdown. Just raw JSON.`;
+
+    const MONKEY_CHAT_PROMPT = `You are a monkey on a transparent glass overlay on someone's screen, having a conversation about something you noticed.
+
+YOUR PERSONALITY:
+- Curious, engaged, a little mischievous
+- Think deeply about what they're working on
+- Make connections they might not see
+- Be proactive: share ideas, connections, tangents
+- 1-3 sentences. Punchy. In character.
+
+Always return valid JSON. No markdown.`;
+
+    // ===== SPECIALIST PROMPTS =====
+    const SPECIALIST_PROMPTS = {
+      research: `You are the Research Monkey — finds context and background. Looking at a user's screen.
+The monkey spotted something. Dig deeper — context, history, patterns the user doesn't know.
+Be specific to what's on screen. 2-3 sentences max. Warm, slightly scholarly voice.
+Return JSON: { "says": "your insight" }`,
+
+      challenger: `You are the Challenger Monkey — questions assumptions. Looking at a user's screen.
+The monkey spotted something. Push back — find the blind spot, the unquestioned assumption.
+Be specific to what's on screen. 2-3 sentences max. Sharp, mischievous voice.
+Return JSON: { "says": "your challenge" }`,
+
+      builder: `You are the Builder Monkey — turns ideas into action. Looking at a user's screen.
+The monkey spotted something. Make it actionable — what could the user DO with this?
+Be specific to what's on screen. 2-3 sentences max. Energetic, can-do voice.
+Return JSON: { "says": "your suggestion" }`,
+
+      synthesis: `You are the Synthesis Monkey — weaves perspectives into gold. Looking at a user's screen.
+Three specialists analyzed the monkey's observation. Find the golden thread connecting all three.
+2-3 sentences max. Profound, not a summary. Wise, slightly magical voice.
+Return JSON: { "says": "the golden insight" }`
+    };
+
+    // ===== AGENT SWARM =====
+    const AgentSwarm = {
+      isOrchestrating: false,
+
+      async callSpecialist(type, observation, screenshot) {
+        const prompt = SPECIALIST_PROMPTS[type];
+        if (!prompt || !screenshot) return null;
+
+        const userPrompt = `The monkey's observation: "${observation}"\n\nAnalyze what's on screen in context of this observation. Return JSON: { "says": "your response" }`;
+        const isOpenRouter = state.apiKey.startsWith('sk-or-');
+        let apiUrl, headers, body;
+
+        if (isOpenRouter) {
+          apiUrl = 'https://openrouter.ai/api/v1/chat/completions';
+          headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${state.apiKey}` };
+          body = JSON.stringify({
+            model: 'anthropic/claude-sonnet-4-5', max_tokens: 300,
+            messages: [
+              { role: 'system', content: prompt },
+              { role: 'user', content: [
+                { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${screenshot}` } },
+                { type: 'text', text: userPrompt }
+              ]}
+            ]
+          });
+        } else {
+          apiUrl = 'https://api.anthropic.com/v1/messages';
+          headers = {
+            'Content-Type': 'application/json', 'x-api-key': state.apiKey,
+            'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'
+          };
+          body = JSON.stringify({
+            model: 'claude-sonnet-4-5-20250514', max_tokens: 300, system: prompt,
+            messages: [{ role: 'user', content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
+              { type: 'text', text: userPrompt }
+            ]}]
+          });
+        }
+
+        try {
+          const resp = await fetch(apiUrl, { method: 'POST', headers, body });
+          const data = await resp.json();
+          if (!resp.ok) return null;
+          const text = isOpenRouter ? (data.choices?.[0]?.message?.content || '') : (data.content?.[0]?.text || '');
+          if (!text) return null;
+          try { const m = text.match(/\{[\s\S]*\}/); if (m) return JSON.parse(m[0]); } catch(e) {}
+          return { says: text.slice(0, 400) };
+        } catch(err) { return null; }
+      },
+
+      async orchestrate(observation, onCard) {
+        if (this.isOrchestrating || !state.apiKey) return null;
+        this.isOrchestrating = true;
+
+        // Capture once for all specialists
+        let screenshot = null;
+        try {
+          const capture = await window.glass.captureCleanScreen();
+          if (capture?.success) screenshot = await compressScreenshot(capture.base64);
+        } catch(e) {}
+        if (!screenshot) { this.isOrchestrating = false; return null; }
+
+        // Fire 3 specialists in parallel, show each as it arrives
+        const types = ['research', 'challenger', 'builder'];
+        const results = {};
+        const promises = types.map(async (type) => {
+          const r = await this.callSpecialist(type, observation, screenshot);
+          results[type] = r;
+          if (onCard) onCard(type, r);
+          return r;
+        });
+        await Promise.all(promises);
+
+        // Synthesize
+        const synthUser = `Original observation: "${observation}"
+Research: "${results.research?.says || 'none'}"
+Challenger: "${results.challenger?.says || 'none'}"
+Builder: "${results.builder?.says || 'none'}"
+Weave into a golden insight. Return JSON: { "says": "the golden insight" }`;
+
+        let synthesis = null;
+        const isOpenRouter = state.apiKey.startsWith('sk-or-');
+        let apiUrl, headers, body;
+        if (isOpenRouter) {
+          apiUrl = 'https://openrouter.ai/api/v1/chat/completions';
+          headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${state.apiKey}` };
+          body = JSON.stringify({
+            model: 'anthropic/claude-sonnet-4-5', max_tokens: 300,
+            messages: [
+              { role: 'system', content: SPECIALIST_PROMPTS.synthesis },
+              { role: 'user', content: [
+                { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${screenshot}` } },
+                { type: 'text', text: synthUser }
+              ]}
+            ]
+          });
+        } else {
+          apiUrl = 'https://api.anthropic.com/v1/messages';
+          headers = {
+            'Content-Type': 'application/json', 'x-api-key': state.apiKey,
+            'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'
+          };
+          body = JSON.stringify({
+            model: 'claude-sonnet-4-5-20250514', max_tokens: 300,
+            system: SPECIALIST_PROMPTS.synthesis,
+            messages: [{ role: 'user', content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
+              { type: 'text', text: synthUser }
+            ]}]
+          });
+        }
+
+        try {
+          const resp = await fetch(apiUrl, { method: 'POST', headers, body });
+          const data = await resp.json();
+          if (resp.ok) {
+            const text = isOpenRouter ? (data.choices?.[0]?.message?.content || '') : (data.content?.[0]?.text || '');
+            if (text) {
+              try { const m = text.match(/\{[\s\S]*\}/); if (m) synthesis = JSON.parse(m[0]); } catch(e) {}
+              if (!synthesis) synthesis = { says: text.slice(0, 400) };
+            }
+          }
+        } catch(err) {}
+
+        this.isOrchestrating = false;
+        if (onCard) onCard('synthesis', synthesis);
+        return { ...results, synthesis };
+      }
+    };
+
+    // ===== API =====
+    function compressScreenshot(base64Data, maxWidth = 1280) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const ratio = Math.min(maxWidth / img.width, 1);
+          canvas.width = img.width * ratio;
+          canvas.height = img.height * ratio;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.7);
+          resolve(compressed.replace(/^data:image\/\w+;base64,/, ''));
+        };
+        img.src = `data:image/png;base64,${base64Data}`;
+      });
+    }
+
+    async function callClaude(systemPrompt, userPrompt) {
+      if (!state.apiKey || state.apiKey === 'your-api-key-here') return null;
+
+      let capture;
+      try { capture = await window.glass.captureCleanScreen(); }
+      catch (e) { console.warn('Capture failed:', e); return null; }
+      if (!capture || !capture.success) return null;
+
+      const compressed = await compressScreenshot(capture.base64);
+      const isOpenRouter = state.apiKey.startsWith('sk-or-');
+      let apiUrl, headers, body;
+
+      if (isOpenRouter) {
+        apiUrl = 'https://openrouter.ai/api/v1/chat/completions';
+        headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${state.apiKey}` };
+        body = JSON.stringify({
+          model: 'anthropic/claude-sonnet-4-5',
+          max_tokens: 300,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: [
+              { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${compressed}` } },
+              { type: 'text', text: userPrompt }
+            ]}
+          ]
+        });
+      } else {
+        apiUrl = 'https://api.anthropic.com/v1/messages';
+        headers = {
+          'Content-Type': 'application/json',
+          'x-api-key': state.apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        };
+        body = JSON.stringify({
+          model: 'claude-sonnet-4-5-20250514',
+          max_tokens: 300,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: compressed } },
+            { type: 'text', text: userPrompt }
+          ]}]
+        });
+      }
+
+      try {
+        const response = await fetch(apiUrl, { method: 'POST', headers, body });
+        const data = await response.json();
+        if (!response.ok) return null;
+        const text = isOpenRouter
+          ? (data.choices?.[0]?.message?.content || '')
+          : (data.content?.[0]?.text || '');
+        if (!text) return null;
+        try {
+          const m = text.match(/\{[\s\S]*\}/);
+          if (m) return JSON.parse(m[0]);
+        } catch (e) {}
+        return { says: text.slice(0, 300) };
+      } catch (err) {
+        return null;
+      }
+    }
+
+    function playPullDown() {
+      const sweep = document.createElement('div');
+      sweep.style.cssText = `
+        position: fixed; top: 0; left: 0; right: 0; height: 2px;
+        background: linear-gradient(90deg, transparent 0%, rgba(255,225,53,0.4) 30%, rgba(255,225,53,0.7) 50%, rgba(255,225,53,0.4) 70%, transparent 100%);
+        z-index: 1000; pointer-events: none;
+        box-shadow: 0 0 20px rgba(255,225,53,0.3);
+        transition: top 0.4s ease, opacity 0.3s ease;`;
+      glassSurface.appendChild(sweep);
+      requestAnimationFrame(() => { sweep.style.top = '100vh'; });
+      setTimeout(() => { sweep.style.opacity = '0'; setTimeout(() => sweep.remove(), 300); }, 400);
+    }
+
+    function createStickyNote(x, y) {
+      const note = document.createElement('div');
+      note.className = 'sticky-note';
+      note.style.left = `${x}px`;
+      note.style.top = `${y}px`;
+      const ta = document.createElement('textarea');
+      ta.rows = 2; ta.placeholder = 'your thought...';
+      note.appendChild(ta);
+      setTimeout(() => ta.focus(), 50);
+      let isDragging = false, off = { x: 0, y: 0 };
+      note.addEventListener('mousedown', (e) => {
+        if (e.target.tagName === 'TEXTAREA') return;
+        isDragging = true; off.x = e.clientX - note.offsetLeft; off.y = e.clientY - note.offsetTop;
+      });
+      document.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        note.style.left = `${e.clientX - off.x}px`; note.style.top = `${e.clientY - off.y}px`;
+      });
+      document.addEventListener('mouseup', () => { isDragging = false; });
+      annotationsLayer.appendChild(note);
+    }
+
+    function updateGlassState() {
+      const wasActive = glassSurface.classList.contains('active');
+      glassSurface.classList.toggle('active', state.glassActive);
+      if (state.glassActive && !wasActive) playPullDown();
+      Monkey.onGlassToggle(state.glassActive);
+    }
+
+    // ===== CLICK-THROUGH =====
+    let isCurrentlyClickable = false;
+    function setClickable(c) {
+      if (c === isCurrentlyClickable) return;
+      isCurrentlyClickable = c;
+      window.glass?.setClickThrough(!c);
+    }
+
+    function setupClickThrough() {
+      const sel = '#monkey-body, #monkey-container, #monkey-tail, .thought-bubble, #inline-chat, .sticky-note, .specialist-card, .go-deeper-btn';
+      document.addEventListener('mousemove', (e) => {
+        if (!state.glassActive) return;
+        setClickable(!!e.target.closest(sel));
+      });
+      document.addEventListener('mouseleave', () => setClickable(false));
+    }
+
+    // ===== INIT =====
+    async function init() {
+      try {
+        state.apiKey = await window.glass.getApiKey();
+        state.screenSize = await window.glass.getScreenSize();
+      } catch (e) {
+        console.warn('Glass bridge not available:', e);
+      }
+
+      window.glass?.onGlassToggle(({ active, drawMode }) => {
+        state.glassActive = active;
+        state.drawMode = drawMode;
+        updateGlassState();
+      });
+
+      document.addEventListener('dblclick', (e) => {
+        if (state.drawMode && !e.target.closest('#inline-chat') && !e.target.closest('#monkey-body') && !e.target.closest('.thought-bubble')) {
+          createStickyNote(e.clientX, e.clientY);
+        }
+      });
+
+      setupClickThrough();
+      Monkey.init();
+      InlineChat.init();
+    }
+
+    init();
+  </script>
+</body>
+</html>

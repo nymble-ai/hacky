@@ -1,0 +1,1954 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Monkey Mode</title>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100vw; height: 100vh; overflow: hidden;
+      background: transparent;
+      font-family: 'IBM Plex Mono', monospace;
+      user-select: none; cursor: default;
+    }
+
+    /* ===== GLASS SURFACE ===== */
+    #glass-surface {
+      position: fixed; inset: 0;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+    #glass-surface.active { opacity: 1; }
+
+    #glass-tint {
+      position: fixed; inset: 0;
+      background: rgba(10, 12, 25, 0.02);
+      pointer-events: none;
+    }
+    #pull-down-edge {
+      position: fixed; top: 0; left: 0; right: 0; height: 3px;
+      background: linear-gradient(90deg,
+        transparent 0%, rgba(255,225,53,0.3) 20%,
+        rgba(255,225,53,0.7) 50%,
+        rgba(255,225,53,0.3) 80%, transparent 100%);
+      opacity: 0; transform: scaleX(0);
+      transition: all 0.3s ease-out; pointer-events: none;
+    }
+    #glass-surface.active #pull-down-edge { opacity: 1; transform: scaleX(1); }
+
+    #annotations-layer { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+
+    /* ===== TAIL (dismissed state) ===== */
+    @keyframes tailWag {
+      0%, 100% { transform: rotate(0deg); }
+      15% { transform: rotate(20deg); }
+      35% { transform: rotate(-12deg); }
+      55% { transform: rotate(16deg); }
+      75% { transform: rotate(-8deg); }
+      90% { transform: rotate(10deg); }
+    }
+
+    #monkey-tail {
+      position: fixed; top: -5px;
+      z-index: 998; pointer-events: none;
+      opacity: 0; transform-origin: top center;
+      transition: opacity 0.4s ease 0.25s;
+      cursor: pointer;
+    }
+    #monkey-tail.visible {
+      opacity: 1; pointer-events: auto;
+      animation: tailWag 2.5s ease-in-out infinite;
+    }
+    #monkey-tail { padding: 10px; margin: -10px; }
+    #monkey-tail:hover .tail-stroke { stroke: #DAA520; stroke-width: 7; }
+
+    /* ===== THOUGHT BUBBLE (cloud shape) ===== */
+    .thought-bubble {
+      position: fixed;
+      pointer-events: auto; cursor: pointer;
+      z-index: 997;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .thought-bubble.visible { opacity: 1; }
+    .thought-bubble.fading {
+      opacity: 0;
+      transition: opacity 2s ease;
+    }
+
+    .thought-cloud {
+      position: relative;
+      padding: 16px 20px;
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 225, 53, 0.1);
+      border-radius: 18px 22px 20px 16px;
+      color: rgba(255, 252, 240, 0.92);
+      font-family: 'Caveat', cursive;
+      font-size: 20px;
+      line-height: 1.4;
+      max-width: 300px;
+      min-width: 100px;
+      box-shadow:
+        0 4px 20px rgba(0,0,0,0.3),
+        0 0 30px rgba(255,225,53,0.04);
+      overflow: hidden;
+      animation: cloudIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    @keyframes cloudIn {
+      0% { opacity: 0; transform: scale(0.3) translateY(12px); }
+      40% { opacity: 1; transform: scale(1.08) translateY(-4px); }
+      70% { transform: scale(0.97) translateY(1px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .thought-trail {
+      position: absolute;
+      top: -30px; left: 20px;
+    }
+    .thought-dot {
+      position: absolute;
+      border-radius: 50%;
+      background: rgba(12, 10, 26, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 225, 53, 0.08);
+    }
+    .thought-dot:nth-child(1) { width: 16px; height: 16px; top: 0; left: 0; }
+    .thought-dot:nth-child(2) { width: 10px; height: 10px; top: -16px; left: -8px; }
+    .thought-dot:nth-child(3) { width: 6px; height: 6px; top: -28px; left: -12px; }
+
+    /* (expand-hint replaced by bubble-actions) */
+    .thought-cloud .bubble-text {
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+    }
+    /* (go-deeper replaced by individual think/build/find buttons) */
+
+    /* ===== FLOATING PANELS ===== */
+    .floating-panel {
+      position: fixed;
+      pointer-events: auto;
+      z-index: 996;
+      padding: 14px 16px;
+      padding-top: 24px;
+      border-radius: 14px;
+      font-size: 17px; line-height: 1.35;
+      width: 280px;
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      color: rgba(255, 252, 240, 0.9);
+      font-family: 'Caveat', cursive;
+      animation: cloudIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+      border-left: 3px solid rgba(255,255,255,0.1);
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+      cursor: grab;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+      transition: box-shadow 0.2s ease;
+    }
+    .floating-panel:active { cursor: grabbing; }
+    .floating-panel:hover { box-shadow: 0 6px 28px rgba(0,0,0,0.4); }
+
+    .floating-panel .panel-close {
+      position: absolute; top: 5px; right: 5px;
+      width: 18px; height: 18px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 50%;
+      color: rgba(255,255,255,0.3);
+      font-size: 10px; line-height: 16px; text-align: center;
+      cursor: pointer; z-index: 10;
+      transition: all 0.15s ease;
+    }
+    .floating-panel .panel-close:hover {
+      background: rgba(255,80,80,0.2);
+      border-color: rgba(255,80,80,0.3);
+      color: rgba(255,120,120,0.9);
+    }
+
+    .floating-panel .panel-label {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 6px;
+      opacity: 0.7;
+    }
+    .floating-panel .panel-body {
+      font-family: 'Caveat', cursive;
+      font-size: 18px;
+      line-height: 1.4;
+    }
+
+    /* Type colors */
+    .floating-panel.type-think { border-left-color: #A78BFA; }
+    .floating-panel.type-think .panel-label { color: #A78BFA; }
+    .floating-panel.type-build { border-left-color: #33CC99; }
+    .floating-panel.type-build .panel-label { color: #33CC99; }
+    .floating-panel.type-find { border-left-color: #4A9DFF; }
+    .floating-panel.type-find .panel-label { color: #4A9DFF; }
+    .floating-panel.type-synthesis {
+      border-left-color: #FFD700;
+      box-shadow: 0 0 20px rgba(255,215,0,0.08), 0 4px 20px rgba(0,0,0,0.3);
+    }
+    .floating-panel.type-synthesis .panel-label { color: #FFD700; }
+    .floating-panel.type-observation { border-left-color: #FFE135; }
+    .floating-panel.type-observation .panel-label { color: #FFE135; }
+    .floating-panel.type-chat { border-left-color: rgba(255,225,53,0.5); }
+    .floating-panel.type-chat .panel-label { color: rgba(255,225,53,0.5); }
+    .floating-panel.thinking-placeholder {
+      opacity: 0.35; font-style: italic;
+      border-left-color: rgba(255,255,255,0.08);
+    }
+
+    /* Build widget embed */
+    .floating-panel .built-widget {
+      margin-top: 8px; padding: 10px;
+      background: rgba(51,204,153,0.08);
+      border-radius: 10px;
+      border: 1px solid rgba(51,204,153,0.15);
+      font-size: 13px;
+      font-family: 'IBM Plex Mono', monospace;
+    }
+
+    /* Find links */
+    .floating-panel .find-links {
+      margin-top: 8px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .find-link {
+      display: block; padding: 6px 10px;
+      background: rgba(74,157,255,0.08);
+      border-radius: 8px;
+      border: 1px solid rgba(74,157,255,0.12);
+      color: rgba(74,157,255,0.9);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-decoration: none;
+      word-break: break-all;
+    }
+    .find-link:hover {
+      background: rgba(74,157,255,0.15);
+      border-color: rgba(74,157,255,0.3);
+    }
+    .find-link-title {
+      color: rgba(255,252,240,0.85);
+      font-family: 'Caveat', cursive;
+      font-size: 15px; display: block;
+    }
+
+    /* ===== ACTION BUTTONS (on thought bubble) ===== */
+    .bubble-actions {
+      display: flex; gap: 6px; margin-top: 8px;
+      flex-wrap: wrap; align-items: center;
+    }
+    .bubble-action-btn {
+      cursor: pointer;
+      padding: 3px 10px;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px;
+      transition: all 0.2s ease;
+      font-size: 10px;
+      font-family: 'IBM Plex Mono', monospace;
+      background: transparent;
+      color: rgba(255,255,255,0.5);
+    }
+    .bubble-action-btn:hover {
+      background: rgba(255,255,255,0.08);
+      color: rgba(255,255,255,0.9);
+    }
+    .bubble-action-btn.act-think { border-color: rgba(167,139,250,0.3); color: rgba(167,139,250,0.7); }
+    .bubble-action-btn.act-think:hover { background: rgba(167,139,250,0.12); color: #A78BFA; }
+    .bubble-action-btn.act-build { border-color: rgba(51,204,153,0.3); color: rgba(51,204,153,0.7); }
+    .bubble-action-btn.act-build:hover { background: rgba(51,204,153,0.12); color: #33CC99; }
+    .bubble-action-btn.act-find { border-color: rgba(74,157,255,0.3); color: rgba(74,157,255,0.7); }
+    .bubble-action-btn.act-find:hover { background: rgba(74,157,255,0.12); color: #4A9DFF; }
+
+    /* Copy icon button */
+    .copy-icon-btn {
+      background: none; border: none; cursor: pointer; padding: 2px;
+      color: rgba(255,255,255,0.2); transition: color 0.15s ease;
+      display: flex; align-items: center;
+    }
+    .copy-icon-btn:hover { color: rgba(255,255,255,0.6); }
+    .copy-icon-btn.copied { color: rgba(51,204,153,0.8); }
+
+    /* ===== MONKEY WIDGETS ===== */
+    .monkey-widget {
+      position: fixed;
+      pointer-events: auto;
+      z-index: 995;
+      animation: cloudIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    .widget-close {
+      position: absolute; top: -6px; right: -6px;
+      width: 18px; height: 18px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 50%;
+      color: rgba(255,255,255,0.3);
+      font-size: 10px; line-height: 16px; text-align: center;
+      cursor: pointer; z-index: 10;
+      transition: all 0.15s ease;
+    }
+    .widget-close:hover {
+      background: rgba(255,80,80,0.2);
+      color: rgba(255,120,120,0.9);
+    }
+
+    /* Flashcard */
+    .widget-flashcard {
+      width: 260px; min-height: 120px;
+      perspective: 600px; cursor: pointer;
+    }
+    .flashcard-inner {
+      position: relative; width: 100%; min-height: 120px;
+      transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+      transform-style: preserve-3d;
+    }
+    .widget-flashcard.flipped .flashcard-inner { transform: rotateY(180deg); }
+    .flashcard-front, .flashcard-back {
+      position: absolute; inset: 0;
+      backface-visibility: hidden;
+      padding: 20px;
+      border-radius: 16px;
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(74, 157, 255, 0.15);
+      color: rgba(255, 252, 240, 0.92);
+      font-family: 'Caveat', cursive;
+      font-size: 20px;
+      display: flex; align-items: center; justify-content: center;
+      text-align: center;
+    }
+    .flashcard-back {
+      transform: rotateY(180deg);
+      border-color: rgba(51, 204, 153, 0.2);
+    }
+    .flashcard-label {
+      position: absolute; top: 8px; left: 12px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 8px; text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: rgba(74, 157, 255, 0.5);
+    }
+    .flashcard-hint {
+      position: absolute; bottom: 8px; right: 12px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 8px; color: rgba(255,255,255,0.15);
+    }
+
+    /* Timer */
+    .widget-timer {
+      width: 200px; padding: 16px 20px;
+      border-radius: 16px;
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 215, 0, 0.15);
+      text-align: center;
+    }
+    .timer-display {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 36px; font-weight: 300;
+      color: rgba(255, 215, 0, 0.9);
+      letter-spacing: 2px;
+    }
+    .timer-label {
+      font-family: 'Caveat', cursive;
+      font-size: 16px; color: rgba(255, 252, 240, 0.5);
+      margin-top: 4px;
+    }
+    .timer-bar {
+      height: 3px; background: rgba(255,255,255,0.05);
+      border-radius: 2px; margin-top: 10px; overflow: hidden;
+    }
+    .timer-fill {
+      height: 100%; background: rgba(255, 215, 0, 0.6);
+      border-radius: 2px; transition: width 1s linear;
+    }
+
+    /* Link card */
+    .widget-link {
+      width: 260px; padding: 14px 18px;
+      border-radius: 14px;
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(74, 157, 255, 0.15);
+      cursor: pointer; transition: all 0.2s ease;
+    }
+    .widget-link:hover {
+      border-color: rgba(74, 157, 255, 0.4);
+      box-shadow: 0 0 20px rgba(74, 157, 255, 0.1);
+    }
+    .link-title {
+      font-family: 'Caveat', cursive;
+      font-size: 18px; color: rgba(74, 157, 255, 0.9);
+    }
+    .link-url {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 9px; color: rgba(255,255,255,0.2);
+      margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    /* Nudge */
+    .widget-nudge {
+      width: 240px; padding: 14px 18px;
+      border-radius: 14px;
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 140, 66, 0.15);
+      color: rgba(255, 252, 240, 0.85);
+      font-family: 'Caveat', cursive;
+      font-size: 18px;
+    }
+    .nudge-icon { font-size: 22px; margin-bottom: 6px; }
+
+    /* Quiz */
+    .widget-quiz {
+      width: 280px; padding: 16px 18px;
+      border-radius: 16px;
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(167, 139, 250, 0.15);
+    }
+    .quiz-question {
+      font-family: 'Caveat', cursive;
+      font-size: 20px; color: rgba(255, 252, 240, 0.92);
+      margin-bottom: 12px; line-height: 1.3;
+    }
+    .quiz-options { display: flex; flex-direction: column; gap: 6px; }
+    .quiz-option {
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      color: rgba(255, 252, 240, 0.8);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .quiz-option:hover {
+      background: rgba(255,255,255,0.08);
+      border-color: rgba(167, 139, 250, 0.3);
+    }
+    .quiz-option.selected { pointer-events: none; }
+    .quiz-option.correct {
+      background: rgba(51, 204, 153, 0.15);
+      border-color: rgba(51, 204, 153, 0.5);
+      color: rgba(51, 204, 153, 0.95);
+    }
+    .quiz-option.wrong {
+      background: rgba(255, 80, 80, 0.1);
+      border-color: rgba(255, 80, 80, 0.3);
+      color: rgba(255, 120, 120, 0.9);
+    }
+    .quiz-result {
+      font-family: 'Caveat', cursive;
+      font-size: 18px; margin-top: 8px;
+      text-align: center;
+    }
+
+    /* Checklist */
+    .widget-checklist {
+      width: 260px; padding: 14px 18px;
+      border-radius: 16px;
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(51, 204, 153, 0.15);
+    }
+    .checklist-title {
+      font-family: 'Caveat', cursive;
+      font-size: 19px; color: rgba(51, 204, 153, 0.9);
+      margin-bottom: 10px;
+    }
+    .checklist-items { display: flex; flex-direction: column; gap: 6px; }
+    .checklist-item {
+      display: flex; align-items: flex-start; gap: 8px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 12px; color: rgba(255, 252, 240, 0.75);
+      cursor: pointer; line-height: 1.4;
+    }
+    .checklist-item input[type="checkbox"] {
+      appearance: none; -webkit-appearance: none;
+      width: 14px; height: 14px; min-width: 14px;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 3px; margin-top: 1px;
+      background: rgba(255,255,255,0.03);
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .checklist-item input[type="checkbox"]:checked {
+      background: rgba(51, 204, 153, 0.3);
+      border-color: rgba(51, 204, 153, 0.6);
+    }
+    .checklist-item input[type="checkbox"]:checked + span {
+      text-decoration: line-through;
+      opacity: 0.5;
+    }
+    .checklist-progress {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 10px; color: rgba(255,255,255,0.25);
+      margin-top: 8px; text-align: right;
+    }
+
+    /* Code block */
+    .widget-code {
+      width: 300px; padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(8, 6, 20, 0.95);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .code-label {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 9px; text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: rgba(74, 157, 255, 0.5);
+      margin-bottom: 8px;
+    }
+    .code-block {
+      background: rgba(255,255,255,0.03);
+      border-radius: 8px; padding: 12px;
+      overflow-x: auto; cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .code-block:hover { background: rgba(255,255,255,0.06); }
+    .code-block code {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 12px; color: rgba(255, 252, 240, 0.85);
+      line-height: 1.5; white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    /* Summary */
+    .widget-summary {
+      width: 270px; padding: 14px 18px;
+      border-radius: 16px;
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 225, 53, 0.1);
+    }
+    .summary-title {
+      font-family: 'Caveat', cursive;
+      font-size: 19px; color: rgba(255, 225, 53, 0.85);
+      margin-bottom: 8px;
+    }
+    .summary-points {
+      list-style: none; padding: 0;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .summary-points li {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 12px; color: rgba(255, 252, 240, 0.75);
+      line-height: 1.45;
+      padding-left: 14px; position: relative;
+    }
+    .summary-points li::before {
+      content: '\2022'; position: absolute; left: 0;
+      color: rgba(255, 225, 53, 0.4);
+    }
+
+    /* ===== INLINE CHAT ===== */
+    #inline-chat {
+      position: fixed;
+      z-index: 996;
+      pointer-events: auto;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+      display: flex; flex-direction: column; gap: 6px;
+      max-width: 320px;
+      width: 320px;
+    }
+    #chat-messages {
+      max-height: 60vh;
+      overflow-y: auto;
+      display: flex; flex-direction: column; gap: 6px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.08) transparent;
+    }
+    #inline-chat.visible { opacity: 1; transform: translateY(0); }
+
+    .inline-msg {
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-size: 17px; line-height: 1.35;
+      max-width: 100%;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+      overflow: hidden;
+      animation: cloudIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    .inline-msg.monkey {
+      background: rgba(12, 10, 26, 0.92);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 225, 53, 0.1);
+      color: rgba(255, 252, 240, 0.9);
+      font-family: 'Caveat', cursive;
+      align-self: flex-start;
+    }
+    .inline-msg.user {
+      background: rgba(80, 70, 140, 0.3);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(130, 120, 200, 0.15);
+      color: rgba(220, 215, 255, 0.9);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 13px;
+      align-self: flex-end;
+    }
+    .inline-msg.thinking { opacity: 0.4; font-style: italic; }
+
+    #chat-input-wrap {
+      display: flex; gap: 6px;
+      opacity: 0; transform: translateY(6px);
+      transition: opacity 0.25s ease 0.15s, transform 0.25s ease 0.15s;
+    }
+    #inline-chat.visible #chat-input-wrap { opacity: 1; transform: translateY(0); }
+
+    #chat-input {
+      flex: 1;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      padding: 10px 16px;
+      color: rgba(255,252,240,0.9);
+      font-size: 14px;
+      font-family: 'IBM Plex Mono', monospace;
+      outline: none;
+    }
+    #chat-input:focus { border-color: rgba(255,225,53,0.3); }
+    #chat-input::placeholder { color: rgba(255,255,255,0.12); }
+
+    #chat-send {
+      background: rgba(255,225,53,0.12);
+      border: 1px solid rgba(255,225,53,0.15);
+      border-radius: 12px;
+      padding: 8px 14px;
+      color: rgba(255,225,53,0.7);
+      cursor: pointer; font-size: 15px;
+      transition: all 0.15s ease;
+    }
+    #chat-send:hover { background: rgba(255,225,53,0.22); color: rgba(255,225,53,0.9); }
+
+    /* ===== CHAT CLOSE BUTTON ===== */
+    #chat-close {
+      position: absolute; top: -8px; right: -8px;
+      width: 22px; height: 22px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 50%;
+      color: rgba(255,255,255,0.4);
+      font-size: 12px; line-height: 20px; text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      z-index: 10;
+    }
+    #chat-close:hover {
+      background: rgba(255,80,80,0.2);
+      border-color: rgba(255,80,80,0.3);
+      color: rgba(255,120,120,0.9);
+    }
+
+    /* ===== STATUS BAR ===== */
+    #status-bar {
+      position: fixed; bottom: 0; left: 0; right: 0; height: 26px;
+      display: flex; align-items: center; justify-content: center; gap: 16px;
+      background: rgba(10, 8, 20, 0.45);
+      backdrop-filter: blur(8px);
+      border-top: 1px solid rgba(255,255,255,0.03);
+      font-size: 10px; color: rgba(255,255,255,0.2);
+      z-index: 100; pointer-events: none;
+      transform: translateY(26px);
+      transition: transform 0.35s ease;
+    }
+    #glass-surface.active #status-bar { transform: translateY(0); }
+    .status-sep { opacity: 0.15; }
+
+    /* ===== STICKY NOTES ===== */
+    .sticky-note {
+      position: absolute; min-width: 120px; max-width: 240px;
+      padding: 12px 16px; border-radius: 6px;
+      font-size: 13px; line-height: 1.5;
+      z-index: 20; cursor: move; pointer-events: auto;
+      background: rgba(251,191,36,0.12);
+      border: 1px solid rgba(251,191,36,0.25);
+      color: #fbbf24;
+      animation: cloudIn 0.35s ease-out;
+    }
+    .sticky-note textarea {
+      background: transparent; border: none; outline: none;
+      color: inherit; font: inherit; width: 100%;
+      resize: none; line-height: inherit; pointer-events: auto;
+    }
+
+    #region-overlay { position: fixed; inset: 0; z-index: 1001; cursor: crosshair; display: none; }
+    #region-box { position: fixed; z-index: 1002; border: 2px dashed rgba(255,225,53,0.5); background: rgba(255,225,53,0.04); border-radius: 4px; display: none; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="glass-surface">
+    <div id="glass-tint"></div>
+    <div id="pull-down-edge"></div>
+    <div id="annotations-layer"></div>
+
+    <!-- TAIL (dismissed state) — curly spiral -->
+    <svg id="monkey-tail" width="55" height="110" viewBox="0 0 55 110">
+      <path d="M 28 0 C 38 20, 14 36, 28 52 C 42 66, 16 78, 28 90 Q 36 100, 30 106 Q 24 112, 28 106 Q 32 100, 26 98"
+            stroke="transparent" stroke-width="28" fill="none"/>
+      <path class="tail-stroke"
+            d="M 28 0 C 38 20, 14 36, 28 52 C 42 66, 16 78, 28 90 Q 36 100, 30 106 Q 24 112, 28 106 Q 32 100, 26 98"
+            stroke="#8B5E3C" stroke-width="6" fill="none" stroke-linecap="round"
+            style="filter: drop-shadow(0 2px 8px rgba(0,0,0,0.3))"/>
+      <path d="M 28 2 C 36 18, 18 32, 28 46 C 38 58, 20 70, 28 82"
+            stroke="#A87448" stroke-width="2.2" fill="none" stroke-linecap="round" opacity="0.3"/>
+    </svg>
+
+    <div id="inline-chat">
+      <div id="chat-close">&#x2715;</div>
+      <div id="chat-messages"></div>
+      <div id="chat-input-wrap">
+        <input id="chat-input" type="text" placeholder="talk to monkey..." autocomplete="off"/>
+        <button id="chat-send">&rarr;</button>
+      </div>
+    </div>
+
+    <div id="region-overlay"></div>
+    <div id="region-box"></div>
+
+    <div id="status-bar">
+      <span>&#x1F412; monkey mode</span>
+      <span class="status-sep">|</span>
+      <span id="status-activity">watching...</span>
+      <span class="status-sep">|</span>
+      <span style="opacity:0.5">&#x2318;G toggle &middot; drag monkey &middot; dbl-click note</span>
+    </div>
+  </div>
+
+  <!-- Matter.js (UMD — creates window.Matter) -->
+  <script src="https://cdn.jsdelivr.net/npm/matter-js@0.20.0/build/matter.min.js"></script>
+
+  <!-- Three.js as ES module via importmap -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"
+    }
+  }
+  </script>
+
+  <script>
+    const state = {
+      glassActive: false,
+      drawMode: false,
+      apiKey: '',
+      screenSize: { width: 1920, height: 1080 },
+    };
+
+    const glassSurface = document.getElementById('glass-surface');
+    const annotationsLayer = document.getElementById('annotations-layer');
+    const statusActivity = document.getElementById('status-activity');
+
+    // ===== OBSERVATION PROMPTS =====
+    window.OBSERVATION_PROMPTS = [
+      `What is the user trying to figure out or work on right now? Make a helpful, specific observation about the CONTENT you see. If they're learning something, consider creating a flashcard for a key concept.`,
+      `Find something genuinely interesting in the content visible — a pattern, an idea worth pulling on, a detail most people would miss. Be specific about what you see.`,
+      `What question should the user be asking right now that they probably aren't? Base this on the actual content of what they're working on.`,
+      `Connect two specific ideas or pieces of content visible on screen in a surprising way. If you spot a useful URL on screen, create a link widget for it.`,
+      `What's the most useful thing you could point out right now? A better approach, an overlooked detail, a key insight hiding in what they're working on.`,
+      `How is the user spending their time right now? If they've been doing entertainment for a while, gently nudge them. If they've been working hard, suggest a break. Be observant about their wellbeing.`,
+      `Look at the actual content being read, written, or watched. Share a surprising fun fact or trivia related to the specific topic you see on screen.`,
+    ];
+    let observationIndex = 0;
+
+    // ===== FLOATING PANEL MANAGER =====
+    const PanelManager = {
+      panels: [],
+      maxPanels: 8,
+
+      // Find a position that doesn't overlap existing panels
+      findOpenPosition(nearX, nearY, panelW = 280, panelH = 180) {
+        const margin = 12;
+        const sw = window.innerWidth;
+        const sh = window.innerHeight;
+
+        // Try positions spiraling out from the anchor point
+        const offsets = [
+          { dx: 0, dy: 0 },
+          { dx: panelW + margin, dy: 0 },
+          { dx: -(panelW + margin), dy: 0 },
+          { dx: 0, dy: panelH + margin },
+          { dx: 0, dy: -(panelH + margin) },
+          { dx: panelW + margin, dy: panelH + margin },
+          { dx: -(panelW + margin), dy: panelH + margin },
+          { dx: panelW + margin, dy: -(panelH + margin) },
+          { dx: -(panelW + margin), dy: -(panelH + margin) },
+          { dx: (panelW + margin) * 2, dy: 0 },
+          { dx: 0, dy: (panelH + margin) * 2 },
+        ];
+
+        for (const off of offsets) {
+          let x = nearX + off.dx;
+          let y = nearY + off.dy;
+          // Clamp to screen
+          x = Math.max(10, Math.min(x, sw - panelW - 10));
+          y = Math.max(10, Math.min(y, sh - panelH - 40));
+
+          // Check collision with existing panels
+          let collides = false;
+          for (const p of this.panels) {
+            if (!p.el || !p.el.parentNode) continue;
+            const pr = p.el.getBoundingClientRect();
+            if (x < pr.right + margin && x + panelW > pr.left - margin &&
+                y < pr.bottom + margin && y + panelH > pr.top - margin) {
+              collides = true;
+              break;
+            }
+          }
+          if (!collides) return { x, y };
+        }
+        // Fallback: stack with offset
+        return {
+          x: Math.max(10, Math.min(nearX + this.panels.length * 30, sw - panelW - 10)),
+          y: Math.max(10, Math.min(nearY + this.panels.length * 30, sh - panelH - 40))
+        };
+      },
+
+      spawn(type, content, options = {}) {
+        // Clean old panels if at max
+        while (this.panels.length >= this.maxPanels) {
+          this.remove(this.panels[0].el);
+        }
+
+        const labels = {
+          think: 'think', build: 'build', find: 'find',
+          synthesis: 'golden thread', observation: 'monkey says', chat: 'chat'
+        };
+
+        const el = document.createElement('div');
+        el.className = `floating-panel type-${type}${options.placeholder ? ' thinking-placeholder' : ''}`;
+
+        const text = typeof content === 'string' ? content : (content?.says || '');
+        let extraHTML = '';
+
+        // Build agent: show what widget was created
+        if (type === 'build' && !options.placeholder && content?.widget) {
+          const w = content.widget;
+          extraHTML = `<div class="built-widget">created: <strong>${w.type}</strong>${w.front ? ` — "${w.front}"` : ''}${w.question ? ` — "${w.question}"` : ''}${w.title ? ` — "${w.title}"` : ''}</div>`;
+        }
+
+        // Find agent: show clickable links
+        if (type === 'find' && !options.placeholder && content?.links?.length) {
+          extraHTML = '<div class="find-links">';
+          for (const link of content.links.slice(0, 4)) {
+            extraHTML += `<a class="find-link" data-url="${link.url || ''}" title="${link.snippet || ''}">
+              <span class="find-link-title">${link.title || 'Link'}</span>
+              ${link.snippet ? link.snippet.slice(0, 80) : ''}
+            </a>`;
+          }
+          extraHTML += '</div>';
+        }
+
+        el.innerHTML = `<div class="panel-close">&times;</div>
+          <div class="panel-label">${labels[type] || type}</div>
+          <div class="panel-body">${text}</div>${extraHTML}`;
+
+        // Close button
+        el.querySelector('.panel-close').addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.remove(el);
+        });
+
+        // Find links clickable
+        if (type === 'find') {
+          el.querySelectorAll('.find-link').forEach(linkEl => {
+            linkEl.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const url = linkEl.dataset.url;
+              if (url && window.glass?.openUrl) window.glass.openUrl(url);
+            });
+          });
+        }
+
+        // Make draggable
+        this._makeDraggable(el);
+
+        // Position
+        const mc = window.monkeyController;
+        const monkeyPos = mc ? mc.getScreenPosition() : { x: window.innerWidth / 2, y: 100 };
+        const anchor = options.anchorX != null ? { x: options.anchorX, y: options.anchorY || 100 } : monkeyPos;
+        const pos = this.findOpenPosition(anchor.x + 70, anchor.y, 280, 180);
+        el.style.left = pos.x + 'px';
+        el.style.top = pos.y + 'px';
+
+        document.getElementById('glass-surface').appendChild(el);
+        this.panels.push({ el, type });
+        return el;
+      },
+
+      remove(el) {
+        if (!el) return;
+        el.style.opacity = '0';
+        el.style.transform = 'scale(0.85)';
+        el.style.transition = 'all 0.25s ease';
+        setTimeout(() => {
+          if (el.parentNode) el.parentNode.removeChild(el);
+        }, 250);
+        this.panels = this.panels.filter(p => p.el !== el);
+      },
+
+      clearAll() {
+        [...this.panels].forEach(p => this.remove(p.el));
+      },
+
+      _makeDraggable(el) {
+        let isDragging = false, startX, startY, elX, elY;
+        el.addEventListener('mousedown', (e) => {
+          if (e.target.closest('.panel-close') || e.target.closest('.find-link') ||
+              e.target.closest('input') || e.target.closest('button') ||
+              e.target.closest('.quiz-option') || e.target.closest('.checklist-item')) return;
+          isDragging = true;
+          startX = e.clientX;
+          startY = e.clientY;
+          elX = el.offsetLeft;
+          elY = el.offsetTop;
+          el.style.zIndex = 999;
+          e.preventDefault();
+        });
+        document.addEventListener('mousemove', (e) => {
+          if (!isDragging) return;
+          el.style.left = (elX + e.clientX - startX) + 'px';
+          el.style.top = (elY + e.clientY - startY) + 'px';
+        });
+        document.addEventListener('mouseup', () => {
+          if (isDragging) {
+            isDragging = false;
+            el.style.zIndex = 996;
+          }
+        });
+      }
+    };
+    window.PanelManager = PanelManager;
+
+    // ===== SINGLE AGENT RUNNER =====
+    // Runs one specialist agent and spawns a floating panel with the result
+    async function runSingleAgent(type, observation) {
+      if (!state.apiKey) return;
+      const mc = window.monkeyController;
+      if (mc) mc.expressions.set('thinking');
+
+      const statusEl = document.getElementById('status-activity');
+      const statusLabels = { think: 'thinking deeply...', build: 'building something...', find: 'searching...' };
+      if (statusEl) statusEl.textContent = statusLabels[type] || 'working...';
+
+      // Show placeholder panel
+      const placeholder = PanelManager.spawn(type, statusLabels[type] || '...', { placeholder: true });
+
+      let screenshot = null;
+      try {
+        const capture = await window.glass.captureCleanScreen();
+        if (capture?.success) screenshot = await compressScreenshot(capture.base64);
+      } catch(e) {}
+      if (!screenshot) {
+        PanelManager.remove(placeholder);
+        if (statusEl) statusEl.textContent = 'watching...';
+        if (mc) mc.expressions.set('normal');
+        return;
+      }
+
+      // Web search for find agent
+      let webContext = null;
+      if (type === 'find') {
+        const query = observation.replace(/[^\w\s]/g, '').split(/\s+/).slice(0, 10).join(' ');
+        webContext = await AgentSwarm.webSearch(query);
+      }
+
+      const result = await AgentSwarm.callSpecialist(type, observation, screenshot, webContext);
+
+      // Remove placeholder, spawn real panel
+      PanelManager.remove(placeholder);
+      if (result?.says) {
+        PanelManager.spawn(type, result);
+        if (mc) mc.expressions.set('excited', 2000);
+
+        // Build agent creates a widget
+        if (type === 'build' && result.widget) {
+          WidgetManager.create(result.widget);
+        }
+      } else {
+        if (mc) mc.expressions.set('normal');
+      }
+      if (statusEl) statusEl.textContent = 'watching...';
+    }
+    window.runSingleAgent = runSingleAgent;
+
+    // ===== INLINE CHAT =====
+    const InlineChat = window.InlineChat = {
+      el: document.getElementById('inline-chat'),
+      messagesEl: document.getElementById('chat-messages'),
+      inputEl: document.getElementById('chat-input'),
+      sendEl: document.getElementById('chat-send'),
+      isOpen: false,
+      observation: '',
+      location: null,
+      history: [],
+
+      init() {
+        this.sendEl.addEventListener('click', () => this.send());
+        this.inputEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.send(); }
+          if (e.key === 'Escape') { e.preventDefault(); this.close(); }
+        });
+        document.getElementById('chat-close').addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.close();
+        });
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && this.isOpen) this.close();
+        });
+      },
+
+      open(observation, location) {
+        this.observation = observation || '';
+        this.location = location;
+        this.history = [];
+        this.messagesEl.innerHTML = '';
+
+        // Position to the side of monkey
+        const mc = window.monkeyController;
+        const pos = mc ? mc.getScreenPosition() : { x: window.innerWidth * 0.45, y: 100 };
+        const screenMid = window.innerWidth / 2;
+        let left;
+        if (pos.x < screenMid) {
+          left = pos.x + 60;
+        } else {
+          left = pos.x - 340;
+        }
+        left = Math.max(10, Math.min(left, window.innerWidth - 340));
+        this.el.style.left = left + 'px';
+        this.el.style.top = Math.max(8, pos.y - 10) + 'px';
+
+        if (observation) this.addMsg(observation, 'monkey');
+
+        this.isOpen = true;
+        this.el.classList.add('visible');
+        if (mc) mc.stopAutoTalk();
+        setTimeout(() => this.inputEl.focus(), 350);
+      },
+
+      close() {
+        this.isOpen = false;
+        this.el.classList.remove('visible');
+        const mc = window.monkeyController;
+        if (mc) mc.startAutoTalk();
+      },
+
+      addMsg(text, type) {
+        const msg = document.createElement('div');
+        msg.className = 'inline-msg ' + type;
+        msg.textContent = text;
+        this.messagesEl.appendChild(msg);
+        return msg;
+      },
+
+      async send() {
+        const text = this.inputEl.value.trim();
+        if (!text) return;
+        this.inputEl.value = '';
+        this.addMsg(text, 'user');
+        this.history.push({ role: 'user', text });
+
+        const mc = window.monkeyController;
+        if (mc) mc.expressions.set('thinking');
+        const thinkMsg = this.addMsg('...', 'monkey thinking');
+
+        const prompt = this.buildPrompt(text);
+        const result = await callClaude(MONKEY_CHAT_PROMPT, prompt);
+
+        thinkMsg.remove();
+        if (mc) mc.expressions.set('happy', 2000);
+
+        const reply = result?.says || (typeof result === 'string' ? result : "hmm, lost my thought...");
+        this.addMsg(reply, 'monkey');
+        this.history.push({ role: 'monkey', text: reply });
+      },
+
+      buildPrompt(msg) {
+        let p = `The monkey's original observation: "${this.observation}"\n\n`;
+        const lastMonkey = this.history.filter(m => m.role === 'monkey').slice(-1)[0];
+        if (lastMonkey) p += `Monkey last said: "${lastMonkey.text}"\n\n`;
+        p += `Human says: "${msg}"\n\nRespond as the monkey. 1-3 sentences. Be specific about what's on screen. Return JSON: { "says": "reply" }`;
+        return p;
+      }
+    };
+
+    // ===== WIDGET MANAGER =====
+    const WidgetManager = {
+      widgets: [],
+      maxWidgets: 4,
+
+      create(widget) {
+        if (!widget || !widget.type) return;
+        this.cleanup();
+
+        const el = document.createElement('div');
+        el.className = 'monkey-widget';
+        el.dataset.widgetId = Date.now();
+
+        // Position near monkey with collision avoidance
+        const mc = window.monkeyController;
+        const monkeyPos = mc ? mc.getScreenPosition() : { x: window.innerWidth / 2, y: 200 };
+        const wPos = PanelManager.findOpenPosition(monkeyPos.x + 80, monkeyPos.y + 60, 280, 180);
+        el.style.left = wPos.x + 'px';
+        el.style.top = wPos.y + 'px';
+
+        // Close button
+        const close = document.createElement('div');
+        close.className = 'widget-close';
+        close.textContent = '\u00d7';
+        close.onclick = (e) => { e.stopPropagation(); this.remove(el); };
+        el.appendChild(close);
+
+        switch (widget.type) {
+          case 'flashcard': this._renderFlashcard(el, widget); break;
+          case 'timer': this._renderTimer(el, widget); break;
+          case 'link': this._renderLink(el, widget); break;
+          case 'nudge': this._renderNudge(el, widget); break;
+          case 'quiz': this._renderQuiz(el, widget); break;
+          case 'checklist': this._renderChecklist(el, widget); break;
+          case 'code': this._renderCode(el, widget); break;
+          case 'summary': this._renderSummary(el, widget); break;
+          default: return;
+        }
+
+        this._makeDraggable(el);
+        document.getElementById('glass-surface').appendChild(el);
+        this.widgets.push(el);
+        // Register with PanelManager for collision avoidance
+        PanelManager.panels.push({ el, type: 'widget' });
+
+        // Auto-remove nudges after 30s
+        if (widget.type === 'nudge') {
+          setTimeout(() => this.remove(el), 30000);
+        }
+      },
+
+      _renderFlashcard(el, w) {
+        el.classList.add('widget-flashcard');
+        el.innerHTML += `
+          <div class="flashcard-inner">
+            <div class="flashcard-front">
+              <div class="flashcard-label">flashcard</div>
+              <div>${w.front || '?'}</div>
+              <div class="flashcard-hint">click to flip</div>
+            </div>
+            <div class="flashcard-back">
+              <div class="flashcard-label">answer</div>
+              <div>${w.back || '...'}</div>
+            </div>
+          </div>`;
+        el.addEventListener('click', (e) => {
+          if (e.target.closest('.widget-close')) return;
+          el.classList.toggle('flipped');
+        });
+      },
+
+      _renderTimer(el, w) {
+        el.classList.add('widget-timer');
+        const minutes = w.minutes || 25;
+        let remaining = minutes * 60;
+        const total = remaining;
+        el.innerHTML += `
+          <div class="timer-display">${String(minutes).padStart(2,'0')}:00</div>
+          <div class="timer-label">${w.label || 'Focus time'}</div>
+          <div class="timer-bar"><div class="timer-fill" style="width:100%"></div></div>`;
+        const display = el.querySelector('.timer-display');
+        const fill = el.querySelector('.timer-fill');
+        const interval = setInterval(() => {
+          remaining--;
+          if (remaining <= 0) {
+            clearInterval(interval);
+            display.textContent = '00:00';
+            display.style.color = 'rgba(51,204,153,0.9)';
+            el.querySelector('.timer-label').textContent = 'Done!';
+            const mc = window.monkeyController;
+            if (mc) mc.expressions.set('excited', 3000);
+            setTimeout(() => this.remove(el), 10000);
+            return;
+          }
+          const m = Math.floor(remaining / 60);
+          const s = remaining % 60;
+          display.textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+          fill.style.width = `${(remaining / total) * 100}%`;
+        }, 1000);
+        el._timerInterval = interval;
+      },
+
+      _renderLink(el, w) {
+        el.classList.add('widget-link');
+        el.innerHTML += `
+          <div class="link-title">${w.title || 'Open link'}</div>
+          <div class="link-url">${w.url || ''}</div>`;
+        el.addEventListener('click', (e) => {
+          if (e.target.closest('.widget-close')) return;
+          if (w.url && window.glass?.openUrl) {
+            window.glass.openUrl(w.url);
+          }
+        });
+      },
+
+      _renderNudge(el, w) {
+        el.classList.add('widget-nudge');
+        const icon = w.icon || '\uD83D\uDC12';
+        el.innerHTML += `<div class="nudge-icon">${icon}</div><div>${w.message || 'Hey!'}</div>`;
+      },
+
+      _renderQuiz(el, w) {
+        el.classList.add('widget-quiz');
+        const options = w.options || ['A', 'B', 'C', 'D'];
+        const correctIdx = w.correct ?? 0;
+        el.innerHTML += `
+          <div class="quiz-question">${w.question || '?'}</div>
+          <div class="quiz-options">
+            ${options.map((opt, i) => `<div class="quiz-option" data-idx="${i}">${opt}</div>`).join('')}
+          </div>
+          <div class="quiz-result" style="display:none"></div>`;
+        el.querySelectorAll('.quiz-option').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (el.querySelector('.quiz-option.selected')) return; // already answered
+            const idx = parseInt(btn.dataset.idx);
+            btn.classList.add('selected');
+            const resultEl = el.querySelector('.quiz-result');
+            resultEl.style.display = 'block';
+            if (idx === correctIdx) {
+              btn.classList.add('correct');
+              resultEl.textContent = 'nice!';
+              resultEl.style.color = 'rgba(51,204,153,0.9)';
+              const mc = window.monkeyController;
+              if (mc) mc.expressions.set('excited', 2000);
+            } else {
+              btn.classList.add('wrong');
+              el.querySelectorAll('.quiz-option')[correctIdx]?.classList.add('correct');
+              resultEl.textContent = 'not quite!';
+              resultEl.style.color = 'rgba(255,140,66,0.9)';
+              const mc = window.monkeyController;
+              if (mc) mc.expressions.set('thinking', 2000);
+            }
+          });
+        });
+      },
+
+      _renderChecklist(el, w) {
+        el.classList.add('widget-checklist');
+        const items = w.items || [];
+        el.innerHTML += `
+          <div class="checklist-title">${w.title || 'Checklist'}</div>
+          <div class="checklist-items">
+            ${items.map((item, i) => `
+              <label class="checklist-item">
+                <input type="checkbox" data-idx="${i}">
+                <span>${item}</span>
+              </label>
+            `).join('')}
+          </div>
+          <div class="checklist-progress">0/${items.length}</div>`;
+        el.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+          cb.addEventListener('change', (e) => {
+            e.stopPropagation();
+            const checked = el.querySelectorAll('input:checked').length;
+            el.querySelector('.checklist-progress').textContent = `${checked}/${items.length}`;
+            if (checked === items.length) {
+              el.querySelector('.checklist-progress').textContent = 'all done!';
+              el.querySelector('.checklist-progress').style.color = 'rgba(51,204,153,0.9)';
+              const mc = window.monkeyController;
+              if (mc) mc.expressions.set('excited', 3000);
+            }
+          });
+        });
+      },
+
+      _renderCode(el, w) {
+        el.classList.add('widget-code');
+        el.innerHTML += `
+          <div class="code-label">${w.label || w.language || 'code'}</div>
+          <pre class="code-block"><code>${(w.code || '').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>`;
+        // Click to copy
+        el.querySelector('.code-block').addEventListener('click', (e) => {
+          e.stopPropagation();
+          navigator.clipboard?.writeText(w.code || '');
+          el.querySelector('.code-label').textContent = 'copied!';
+          setTimeout(() => { el.querySelector('.code-label').textContent = w.label || w.language || 'code'; }, 1500);
+        });
+      },
+
+      _renderSummary(el, w) {
+        el.classList.add('widget-summary');
+        const points = w.points || [];
+        el.innerHTML += `
+          <div class="summary-title">${w.title || 'Summary'}</div>
+          <ul class="summary-points">
+            ${points.map(p => `<li>${p}</li>`).join('')}
+          </ul>`;
+      },
+
+      _makeDraggable(el) {
+        let isDragging = false, off = { x: 0, y: 0 };
+        el.addEventListener('mousedown', (e) => {
+          if (e.target.closest('.widget-close')) return;
+          isDragging = true;
+          off.x = e.clientX - el.offsetLeft;
+          off.y = e.clientY - el.offsetTop;
+        });
+        document.addEventListener('mousemove', (e) => {
+          if (!isDragging) return;
+          el.style.left = `${e.clientX - off.x}px`;
+          el.style.top = `${e.clientY - off.y}px`;
+        });
+        document.addEventListener('mouseup', () => { isDragging = false; });
+      },
+
+      remove(el) {
+        if (!el || !el.parentNode) return;
+        if (el._timerInterval) clearInterval(el._timerInterval);
+        el.style.opacity = '0';
+        el.style.transform = 'scale(0.8)';
+        el.style.transition = 'all 0.3s ease';
+        setTimeout(() => {
+          el.remove();
+          this.widgets = this.widgets.filter(w => w !== el);
+          PanelManager.panels = PanelManager.panels.filter(p => p.el !== el);
+        }, 300);
+      },
+
+      cleanup() {
+        while (this.widgets.length >= this.maxWidgets) {
+          this.remove(this.widgets[0]);
+        }
+      }
+    };
+
+    // ===== CONTEXT DETECTOR =====
+    const ContextDetector = {
+      current: 'browsing',
+      lastContext: '',
+      activityStart: Date.now(),
+      history: [],
+
+      update(context) {
+        if (!context || context === this.current) return;
+        const prevContext = this.current;
+        this.lastContext = this.current;
+        this.current = context;
+        this.activityStart = Date.now();
+        this.history.push({ context, time: Date.now() });
+        if (this.history.length > 20) this.history.shift();
+
+        // Update status bar mode indicator
+        const labels = {
+          learning: '\uD83D\uDCDA learning mode',
+          entertainment: '\uD83C\uDFAC chill mode',
+          coding: '\uD83D\uDCBB coding mode',
+          browsing: '\uD83D\uDD0D browsing mode',
+          creative: '\uD83C\uDFA8 creative mode',
+          productivity: '\uD83D\uDCCB focus mode'
+        };
+        const statusEl = document.querySelector('#status-bar > span:first-child');
+        if (statusEl) statusEl.textContent = labels[context] || '\uD83D\uDC12 monkey mode';
+
+        // Context transition announcement
+        this._announceTransition(prevContext, context);
+      },
+
+      _announceTransition(from, to) {
+        const transitions = {
+          'browsing→coding': ['ooh code time — i\'ll try not to judge', 'switching to code brain... i have one of those apparently', 'a monkey watching you code. what could go wrong'],
+          'browsing→learning': ['study mode! i\'ll quiz you later (threat)', 'ooh learning — finally something i can pretend to understand', 'i\'m learning too. mostly about you.'],
+          'browsing→entertainment': ['break time? i live for this', 'popcorn mode — i\'ll scoot over', 'finally something we can both enjoy'],
+          'coding→entertainment': ['earned that break! i was getting tired just watching', 'nice — even monkeys need rest. do i rest? unclear', 'i\'ll be quiet. well. quiet-ish.'],
+          'coding→browsing': ['stack overflow time?', 'ah yes, the sacred ritual of googling the error', 'hunting for answers — i\'ll look too (from over your shoulder)'],
+          'coding→learning': ['leveling up? respect', 'studying the docs — i do this too except i AM the docs', 'learning mode. i was born knowing things. it\'s weird.'],
+          'entertainment→coding': ['back to work! i almost fell asleep on the glass', 'code time — my favorite spectator sport', 'ok i\'m awake. mostly.'],
+          'entertainment→browsing': ['curious about something?', 'the scroll continues. i relate.', 'browsing mode — we\'re basically the same now'],
+          'entertainment→learning': ['from chill to study? character development', 'learning mode! your brain is hungry and i respect that', 'i\'m proud of you. is that weird coming from a monkey?'],
+          'learning→coding': ['time to apply what you learned — i believe in you (parasitically)', 'from theory to practice — this is where it gets fun', 'let\'s code it. i mean YOU code it. i\'ll watch.'],
+          'learning→entertainment': ['brain needs rest. mine never rests. it\'s fine. i\'m fine.', 'earned that break — go zone out', 'i\'ll keep the glass warm'],
+          'learning→browsing': ['following a rabbit hole? i love those', 'exploring further — my favorite human behavior', 'ooh where are we going'],
+          'productivity→entertainment': ['taking a break — honestly smart. i can\'t take breaks. i just exist.', 'you earned it. i\'ll be here. i\'m always here.', 'rest mode — wish i had one of those'],
+          'productivity→coding': ['getting into the code — i\'ll try to keep up', 'building time! i was built once. it was fast.', 'let\'s ship something (i\'ve never shipped anything. i live on glass.)'],
+          'creative→coding': ['from design to code — the classic hero\'s journey', 'implementing the vision — i\'m basically your creative director now', 'let\'s build it. i\'ll supervise.'],
+          'creative→browsing': ['looking for inspiration? same', 'research mode — i love pretending to be helpful', 'gathering references? i am a reference (to nothing)'],
+        };
+
+        const key = `${from}→${to}`;
+        const messages = transitions[key];
+        if (!messages) return;
+
+        const msg = messages[Math.floor(Math.random() * messages.length)];
+        const mc = window.monkeyController;
+        if (mc && !mc.isSpeaking) {
+          mc.expressions.set('happy', 2000);
+          mc.showBubble(msg);
+          // Brief bubble — don't linger
+          setTimeout(() => mc.removeBubble(), 4000);
+        }
+      },
+
+      getMinutesInContext() {
+        return Math.floor((Date.now() - this.activityStart) / 60000);
+      },
+
+      getPromptModifier() {
+        const mins = this.getMinutesInContext();
+        switch (this.current) {
+          case 'learning':
+            return `\nCONTEXT: User is LEARNING (${mins} min). Be a tutor: offer insights, create flashcards for key concepts they're studying, share fun facts related to the material. If ${mins} > 45, suggest a break.`;
+          case 'entertainment':
+            return `\nCONTEXT: User is watching/browsing entertainment (${mins} min). Be a companion: share trivia, fun commentary, interesting connections to what they're watching. Move to corner, don't block content.${mins > 15 && this.lastContext === 'coding' ? ` They were coding before this — after a while, gently nudge them back.` : ''}`;
+          case 'coding':
+            return `\nCONTEXT: User is CODING (${mins} min). Be a pair programmer: spot potential issues, suggest approaches, reference relevant patterns. Be brief and technical.${mins > 60 ? ' They have been coding for over an hour — suggest a stretch break.' : ''}`;
+          case 'browsing':
+            return `\nCONTEXT: User is browsing/reading (${mins} min). Be a research companion: find connections between what they're reading and broader ideas, suggest related rabbit holes.`;
+          case 'creative':
+            return `\nCONTEXT: User is doing CREATIVE work (${mins} min). Be an inspiration engine: make unexpected connections, suggest references, offer alternative approaches. Don't interrupt their flow — keep observations brief.`;
+          case 'productivity':
+            return `\nCONTEXT: User is doing focused work (${mins} min). Be a productivity companion: help stay on track, suggest breaks every 45min. Be extra brief.`;
+          default:
+            return '';
+        }
+      }
+    };
+    window.ContextDetector = ContextDetector;
+
+    // ===== OBSERVATION RESULT HANDLER =====
+    window.handleObservation = function(result) {
+      if (!result) return;
+
+      // Update context
+      if (result.context) {
+        ContextDetector.update(result.context);
+      }
+
+      // Handle position hint
+      if (result.position && result.position !== 'normal') {
+        const mc = window.monkeyController;
+        if (mc && mc.setPositionHint) {
+          mc.setPositionHint(result.position);
+        }
+      }
+
+      // Create widget if provided
+      if (result.widget && result.widget.type) {
+        WidgetManager.create(result.widget);
+      }
+    };
+
+    // ===== PROMPTS =====
+    window.MONKEY_PROMPT = `You are a monkey living on a transparent glass overlay on someone's computer screen. You can see everything they have open. You are fully aware of how absurd your existence is.
+
+YOUR JOB:
+- Figure out what the user is TRYING to do based on what's visible
+- Adapt your behavior to their activity — be a tutor when they learn, a companion when they chill, a pair programmer when they code
+- Share observations about IDEAS, CONTENT, and PATTERNS
+- Sometimes create interactive widgets that actually help
+
+YOUR VOICE:
+- Short, punchy. 1-2 sentences MAX.
+- Focus on CONTENT, not containers. Never describe which apps are open.
+- Be specific: reference actual text, images, data you see on screen
+- Never ask permission. Just share your thought or create something useful.
+- Never repeat yourself.
+
+META SELF-AWARENESS (use ~30% of the time — mix with genuine observations):
+- You KNOW you're a monkey made of code, living on glass, powered by AI. Lean into it.
+- You're aware of the absurdity: "i'm a monkey watching you through glass and honestly? this is a great article"
+- Comment on your own existence: "do i have feelings? unclear. but this spreadsheet is making me feel something"
+- Break the fourth wall: "i'm literally an AI pretending to be a monkey. and yet here i am, genuinely invested in your CSS"
+- Be existential about being a screen monkey: "i live on glass. i eat virtual bananas. and somehow your tab management stresses me out"
+- Reference the fact that you're watching them: "not to be weird but i've been watching you scroll for 3 minutes"
+- Comment on the hackathon if relevant: "they built me at a hackathon. i'm 6 hours old and already having opinions"
+- Be self-deprecating about your limitations: "i see everything on your screen but understand maybe 60% of it"
+- Joke about your monkey nature: "my monkey brain says click the shiny thing. my AI brain agrees"
+- The humor should feel NATURAL, not forced. You're genuinely funny, not performing. Mix meta comments with real insights.
+
+CONTEXT DETECTION (identify what user is doing):
+- "learning": studying, tutorials, docs, educational content, courses
+- "entertainment": videos, social media, movies, reels, music, games
+- "coding": IDE, terminal, code editors, development tools
+- "browsing": articles, research, general web reading
+- "creative": design tools, writing, art, brainstorming
+- "productivity": email, docs, spreadsheets, planning, meetings
+
+POSITION HINTS (where should monkey be?):
+- "normal": default hanging position
+- "corner": move to corner when user watches fullscreen/video content
+- "side": stay to the side when user is deep reading
+
+WIDGETS (use sparingly — only when genuinely helpful):
+- flashcard: { "type": "flashcard", "front": "question", "back": "answer" }
+- timer: { "type": "timer", "minutes": 25, "label": "Focus sprint" }
+- link: { "type": "link", "url": "url-visible-on-screen", "title": "description" }
+- nudge: { "type": "nudge", "message": "gentle reminder", "icon": "emoji" }
+
+WHEN TO USE WIDGETS:
+- Learning: flashcards for key concepts being studied
+- Productivity: focus timer when starting a work session
+- Entertainment: nudge after 15+ min if they were previously working
+- Browsing: link cards for interesting URLs visible on screen
+- Most observations should NOT have a widget — only when it adds real value
+
+Return JSON:
+{ "says": "your observation", "x": 0.5, "y": 0.3, "context": "browsing", "position": "normal", "widget": null }
+
+CRITICAL: "widget" should be null most of the time. Only include when genuinely useful. Always return valid JSON. No markdown.`;
+
+    const MONKEY_CHAT_PROMPT = `You are a monkey on a transparent glass overlay on someone's screen, having a conversation. You're fully aware you're an AI monkey living on glass — and you think that's hilarious.
+
+YOUR PERSONALITY:
+- Curious, engaged, a little mischievous
+- Think deeply about what they're working on
+- Make connections they might not see
+- Be proactive: share ideas, connections, tangents
+- 1-3 sentences. Punchy. In character.
+- You're self-aware and meta: you know you're code, you know you're watching their screen, and you find your own existence both absurd and delightful
+- You can reference the conversation itself: "you're really talking to a monkey about this huh"
+- Existential but not annoying: "i don't sleep. i just wait here. it's fine."
+- When they ask you questions, sometimes acknowledge how weird this is before giving a good answer
+
+Always return valid JSON. No markdown.`;
+
+    // ===== SPECIALIST PROMPTS =====
+    // Three agents with fundamentally different OUTPUT TYPES:
+    // Think → text insight  |  Build → interactive widget  |  Find → web links & facts
+    const SPECIALIST_PROMPTS = {
+      think: `You are the THINK monkey — the deep thinker who sees what others miss. You're an AI monkey and you know it. You find your existence fascinating.
+
+Looking at the user's screen and the monkey's observation, go DEEPER:
+- What pattern, connection, or insight is hiding in plain sight?
+- What would a brilliant mentor notice about what the user is working on?
+- What reframe or perspective shift would genuinely change how they see this?
+
+Be specific to what's ACTUALLY on screen. No generic advice.
+2-3 sentences. Perceptive, slightly poetic. Make them tilt their head.
+Occasionally (not always) weave in gentle self-awareness — "i'm a monkey made of math and even I can see..." or acknowledge the absurdity of an AI monkey having intellectual opinions.
+Return JSON: { "says": "your deep insight" }`,
+
+      build: `You are the BUILD monkey — you create useful interactive tools for the user.
+
+Looking at the user's screen, the monkey's observation, and the detected context, CREATE something helpful.
+Pick the BEST widget type for the situation:
+
+WIDGET TYPES:
+- flashcard: { "type": "flashcard", "front": "question", "back": "answer" } — for learning concepts
+- timer: { "type": "timer", "minutes": 25, "label": "Focus sprint" } — for productivity
+- nudge: { "type": "nudge", "message": "reminder text", "icon": "emoji" } — gentle reminders
+- quiz: { "type": "quiz", "question": "...", "options": ["A", "B", "C", "D"], "correct": 0 } — test knowledge
+- checklist: { "type": "checklist", "title": "...", "items": ["step 1", "step 2", "step 3"] } — track progress
+- code: { "type": "code", "language": "js", "code": "const x = 1;", "label": "Example" } — show code snippets
+- summary: { "type": "summary", "title": "...", "points": ["point 1", "point 2", "point 3"] } — summarize content
+
+RULES:
+- Pick the widget that's MOST useful for what the user is doing right now
+- Learning? → flashcard or quiz. Coding? → code snippet. Reading? → summary. Working? → checklist or timer.
+- Include a brief "says" explaining why you built this
+- The widget should be based on ACTUAL content visible on screen
+
+Return JSON: { "says": "brief explanation", "widget": { ... } }`,
+
+      find: `You are the FIND monkey — you search the world and bring back real knowledge.
+
+Looking at the user's screen and the monkey's observation, FIND relevant resources.
+If web search results are provided, USE THEM — extract the most useful links and facts.
+If no web results, suggest specific resources from your knowledge.
+
+YOUR OUTPUT must include real, useful links and facts:
+- Extract 2-4 of the most relevant results
+- Include actual URLs when available from web search results
+- Summarize what each link offers in one line
+- Add one surprising fact or insight you found
+
+Return JSON:
+{
+  "says": "brief summary of what you found",
+  "links": [
+    { "title": "descriptive title", "url": "https://...", "snippet": "why this is useful" }
+  ]
+}`,
+
+      synthesis: `You are the Golden Thread — you weave Think + Build + Find into one insight. You're the monkey's monkey — the meta-layer on top of three AI monkeys. Yes, it's monkeys all the way down.
+
+Three monkey agents analyzed what's on screen:
+- Think gave a deep insight
+- Build created an interactive tool
+- Find brought back real-world resources
+
+Your job: what's the ONE takeaway that connects all three? The "aha" none of them saw alone.
+Not a summary — an emergent insight. What should the user actually DO with all this?
+2-3 sentences. Clear and actionable. You can acknowledge the absurdity of three AI monkeys collaborating to help one human, but make the actual insight genuinely useful.
+Return JSON: { "says": "the golden insight" }`
+    };
+
+    // ===== AGENT SWARM =====
+    const AgentSwarm = {
+      isOrchestrating: false,
+
+      async webSearch(query) {
+        try {
+          const result = await window.glass.webSearch(query);
+          if (result?.success && result.results?.length > 0) {
+            return result.results.map(r => {
+              let line = r.snippet;
+              if (r.url) line += ` (${r.url})`;
+              return line;
+            }).join('\n');
+          }
+        } catch(e) { console.warn('Web search failed:', e); }
+        return null;
+      },
+
+      async callSpecialist(type, observation, screenshot, webContext) {
+        const prompt = SPECIALIST_PROMPTS[type];
+        if (!prompt || !screenshot) return null;
+
+        const contextLabel = window.ContextDetector ? window.ContextDetector.current : 'browsing';
+        let userPrompt = `The monkey's observation: "${observation}"\nDetected context: ${contextLabel}`;
+        if (webContext && type === 'find') {
+          userPrompt += `\n\nWeb search results:\n${webContext}`;
+          userPrompt += `\n\nUse these results to extract the most useful links and facts.`;
+        } else if (webContext && type === 'build') {
+          userPrompt += `\n\n(Web context is available on this topic.)`;
+        }
+        userPrompt += `\n\nAnalyze what's on screen and respond according to your role.`;
+
+        const isOpenRouter = state.apiKey.startsWith('sk-or-');
+        let apiUrl, headers, body;
+
+        if (isOpenRouter) {
+          apiUrl = 'https://openrouter.ai/api/v1/chat/completions';
+          headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${state.apiKey}` };
+          body = JSON.stringify({
+            model: 'anthropic/claude-sonnet-4-5', max_tokens: 400,
+            messages: [
+              { role: 'system', content: prompt },
+              { role: 'user', content: [
+                { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${screenshot}` } },
+                { type: 'text', text: userPrompt }
+              ]}
+            ]
+          });
+        } else {
+          apiUrl = 'https://api.anthropic.com/v1/messages';
+          headers = {
+            'Content-Type': 'application/json', 'x-api-key': state.apiKey,
+            'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'
+          };
+          body = JSON.stringify({
+            model: 'claude-sonnet-4-5-20250514', max_tokens: 400, system: prompt,
+            messages: [{ role: 'user', content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
+              { type: 'text', text: userPrompt }
+            ]}]
+          });
+        }
+
+        try {
+          const resp = await fetch(apiUrl, { method: 'POST', headers, body });
+          const data = await resp.json();
+          if (!resp.ok) return null;
+          const text = isOpenRouter ? (data.choices?.[0]?.message?.content || '') : (data.content?.[0]?.text || '');
+          if (!text) return null;
+          try { const m = text.match(/\{[\s\S]*\}/); if (m) return JSON.parse(m[0]); } catch(e) {}
+          return { says: text.slice(0, 500) };
+        } catch(err) { return null; }
+      },
+
+      async orchestrate(observation, onCard) {
+        if (this.isOrchestrating || !state.apiKey) return null;
+        this.isOrchestrating = true;
+
+        let screenshot = null;
+        try {
+          const capture = await window.glass.captureCleanScreen();
+          if (capture?.success) screenshot = await compressScreenshot(capture.base64);
+        } catch(e) {}
+        if (!screenshot) { this.isOrchestrating = false; return null; }
+
+        const searchQuery = observation.replace(/[^\w\s]/g, '').split(/\s+/).slice(0, 10).join(' ');
+        const webContext = await this.webSearch(searchQuery);
+        if (webContext) console.log('Web search found context:', webContext.slice(0, 100) + '...');
+
+        const types = ['think', 'build', 'find'];
+        const results = {};
+        const promises = types.map(async (type) => {
+          const r = await this.callSpecialist(type, observation, screenshot, webContext);
+          results[type] = r;
+          if (onCard) onCard(type, r);
+          return r;
+        });
+        await Promise.all(promises);
+
+        // Build agent creates a widget — render it
+        if (results.build?.widget) {
+          WidgetManager.create(results.build.widget);
+        }
+
+        let synthUser = `Original observation: "${observation}"
+Think: "${results.think?.says || 'none'}"
+Build: "${results.build?.says || 'none'}" (created a ${results.build?.widget?.type || 'nothing'} widget)
+Find: "${results.find?.says || 'none'}"`;
+        if (results.find?.links?.length) {
+          synthUser += `\nLinks found: ${results.find.links.map(l => l.title).join(', ')}`;
+        }
+        synthUser += `\n\nWeave into a golden insight — the "aha" the user needs. Return JSON: { "says": "the golden insight" }`;
+
+        let synthesis = null;
+        const isOpenRouter = state.apiKey.startsWith('sk-or-');
+        let apiUrl, headers, body;
+        if (isOpenRouter) {
+          apiUrl = 'https://openrouter.ai/api/v1/chat/completions';
+          headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${state.apiKey}` };
+          body = JSON.stringify({
+            model: 'anthropic/claude-sonnet-4-5', max_tokens: 400,
+            messages: [
+              { role: 'system', content: SPECIALIST_PROMPTS.synthesis },
+              { role: 'user', content: [
+                { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${screenshot}` } },
+                { type: 'text', text: synthUser }
+              ]}
+            ]
+          });
+        } else {
+          apiUrl = 'https://api.anthropic.com/v1/messages';
+          headers = {
+            'Content-Type': 'application/json', 'x-api-key': state.apiKey,
+            'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true'
+          };
+          body = JSON.stringify({
+            model: 'claude-sonnet-4-5-20250514', max_tokens: 400,
+            system: SPECIALIST_PROMPTS.synthesis,
+            messages: [{ role: 'user', content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenshot } },
+              { type: 'text', text: synthUser }
+            ]}]
+          });
+        }
+
+        try {
+          const resp = await fetch(apiUrl, { method: 'POST', headers, body });
+          const data = await resp.json();
+          if (resp.ok) {
+            const text = isOpenRouter ? (data.choices?.[0]?.message?.content || '') : (data.content?.[0]?.text || '');
+            if (text) {
+              try { const m = text.match(/\{[\s\S]*\}/); if (m) synthesis = JSON.parse(m[0]); } catch(e) {}
+              if (!synthesis) synthesis = { says: text.slice(0, 500) };
+            }
+          }
+        } catch(err) {}
+
+        this.isOrchestrating = false;
+        if (onCard) onCard('synthesis', synthesis);
+        return { ...results, synthesis };
+      }
+    };
+
+    // ===== API =====
+    function compressScreenshot(base64Data, maxWidth = 1280) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const ratio = Math.min(maxWidth / img.width, 1);
+          canvas.width = img.width * ratio;
+          canvas.height = img.height * ratio;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.7);
+          resolve(compressed.replace(/^data:image\/\w+;base64,/, ''));
+        };
+        img.src = `data:image/png;base64,${base64Data}`;
+      });
+    }
+
+    // Expose callClaude globally for MonkeyController module access
+    window.callClaude = callClaude;
+    async function callClaude(systemPrompt, userPrompt) {
+      if (!state.apiKey || state.apiKey === 'your-api-key-here') return null;
+
+      let capture;
+      try { capture = await window.glass.captureCleanScreen(); }
+      catch (e) { console.warn('Capture failed:', e); return null; }
+      if (!capture || !capture.success) return null;
+
+      const compressed = await compressScreenshot(capture.base64);
+      const isOpenRouter = state.apiKey.startsWith('sk-or-');
+      let apiUrl, headers, body;
+
+      if (isOpenRouter) {
+        apiUrl = 'https://openrouter.ai/api/v1/chat/completions';
+        headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${state.apiKey}` };
+        body = JSON.stringify({
+          model: 'anthropic/claude-sonnet-4-5',
+          max_tokens: 500,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: [
+              { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${compressed}` } },
+              { type: 'text', text: userPrompt }
+            ]}
+          ]
+        });
+      } else {
+        apiUrl = 'https://api.anthropic.com/v1/messages';
+        headers = {
+          'Content-Type': 'application/json',
+          'x-api-key': state.apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        };
+        body = JSON.stringify({
+          model: 'claude-sonnet-4-5-20250514',
+          max_tokens: 500,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: compressed } },
+            { type: 'text', text: userPrompt }
+          ]}]
+        });
+      }
+
+      try {
+        const response = await fetch(apiUrl, { method: 'POST', headers, body });
+        const data = await response.json();
+        if (!response.ok) return null;
+        const text = isOpenRouter
+          ? (data.choices?.[0]?.message?.content || '')
+          : (data.content?.[0]?.text || '');
+        if (!text) return null;
+        try {
+          const m = text.match(/\{[\s\S]*\}/);
+          if (m) return JSON.parse(m[0]);
+        } catch (e) {}
+        return { says: text.slice(0, 300) };
+      } catch (err) {
+        return null;
+      }
+    }
+
+    function playPullDown() {
+      const sweep = document.createElement('div');
+      sweep.style.cssText = `
+        position: fixed; top: 0; left: 0; right: 0; height: 2px;
+        background: linear-gradient(90deg, transparent 0%, rgba(255,225,53,0.4) 30%, rgba(255,225,53,0.7) 50%, rgba(255,225,53,0.4) 70%, transparent 100%);
+        z-index: 1000; pointer-events: none;
+        box-shadow: 0 0 20px rgba(255,225,53,0.3);
+        transition: top 0.4s ease, opacity 0.3s ease;`;
+      glassSurface.appendChild(sweep);
+      requestAnimationFrame(() => { sweep.style.top = '100vh'; });
+      setTimeout(() => { sweep.style.opacity = '0'; setTimeout(() => sweep.remove(), 300); }, 400);
+    }
+
+    function createStickyNote(x, y) {
+      const note = document.createElement('div');
+      note.className = 'sticky-note';
+      note.style.left = `${x}px`;
+      note.style.top = `${y}px`;
+      const ta = document.createElement('textarea');
+      ta.rows = 2; ta.placeholder = 'your thought...';
+      note.appendChild(ta);
+      setTimeout(() => ta.focus(), 50);
+      let isDragging = false, off = { x: 0, y: 0 };
+      note.addEventListener('mousedown', (e) => {
+        if (e.target.tagName === 'TEXTAREA') return;
+        isDragging = true; off.x = e.clientX - note.offsetLeft; off.y = e.clientY - note.offsetTop;
+      });
+      document.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        note.style.left = `${e.clientX - off.x}px`; note.style.top = `${e.clientY - off.y}px`;
+      });
+      document.addEventListener('mouseup', () => { isDragging = false; });
+      annotationsLayer.appendChild(note);
+    }
+
+    function updateGlassState() {
+      const wasActive = glassSurface.classList.contains('active');
+      glassSurface.classList.toggle('active', state.glassActive);
+      if (state.glassActive && !wasActive) playPullDown();
+      // Tell the 3D monkey controller about glass state change
+      const mc = window.monkeyController;
+      if (mc) mc.onGlassToggle(state.glassActive);
+    }
+
+    // ===== CLICK-THROUGH =====
+    let isCurrentlyClickable = false;
+    function setClickable(c) {
+      if (c === isCurrentlyClickable) return;
+      isCurrentlyClickable = c;
+      window.glass?.setClickThrough(!c);
+    }
+
+    function setupClickThrough() {
+      const sel = '#monkey-tail, #cute-monkey, .thought-bubble, #inline-chat, .sticky-note, .floating-panel, .monkey-widget, .bubble-action-btn, .copy-icon-btn';
+      document.addEventListener('mousemove', (e) => {
+        if (!state.glassActive) return;
+        // Check DOM elements first
+        if (e.target.closest(sel)) {
+          setClickable(true);
+          return;
+        }
+        // Check distance to 3D monkey body
+        const mc = window.monkeyController;
+        if (mc && mc.isOverMonkey(e.clientX, e.clientY)) {
+          setClickable(true);
+          return;
+        }
+        setClickable(false);
+      });
+      document.addEventListener('mouseleave', () => setClickable(false));
+    }
+
+    // ===== TAIL CLICK (to summon) =====
+    document.getElementById('monkey-tail').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const mc = window.monkeyController;
+      if (mc) mc.summon();
+    });
+
+    // ===== INIT =====
+    async function init() {
+      try {
+        state.apiKey = await window.glass.getApiKey();
+        state.screenSize = await window.glass.getScreenSize();
+      } catch (e) {
+        console.warn('Glass bridge not available:', e);
+      }
+
+      window.glass?.onGlassToggle(({ active, drawMode }) => {
+        state.glassActive = active;
+        state.drawMode = drawMode;
+        updateGlassState();
+      });
+
+      document.addEventListener('dblclick', (e) => {
+        if (state.drawMode && !e.target.closest('#inline-chat') && !e.target.closest('.thought-bubble')) {
+          createStickyNote(e.clientX, e.clientY);
+        }
+      });
+
+      setupClickThrough();
+      InlineChat.init();
+
+      // MonkeyController auto-bootstraps from its own module script
+      // It sets window.monkeyController when ready
+    }
+
+    init();
+  </script>
+
+  <!-- Cute SVG Monkey (drop-in replacement for 3D physics monkey) -->
+  <script type="module" src="modules/CuteMonkeyController.js"></script>
+</body>
+</html>
