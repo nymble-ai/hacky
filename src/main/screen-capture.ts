@@ -64,13 +64,7 @@ export async function compositeGestureOnScreenshot(
   gesturePngBase64: string,
   bbox: BoundingBox
 ): Promise<string | null> {
-  let screenshot = getCachedScreenshot()
-
-  // If no cached screenshot, try to capture now
-  if (!screenshot) {
-    console.log('[capture] No cached screenshot, capturing now...')
-    screenshot = await captureDesktop()
-  }
+  const screenshot = await captureDesktop()
 
   if (!screenshot) {
     console.error('[capture] Still no screenshot available')
