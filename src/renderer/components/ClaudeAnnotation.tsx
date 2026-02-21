@@ -1,13 +1,14 @@
-// Renders Claude's response as a draggable, dismissable, collapsible annotation
+// Renders Claude's response as a draggable, dismissable, collapsible annotation with metadata
 
 import { useState, useRef, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { COLORS, TIMING } from '../../shared/constants'
-import type { ClaudeAnnotation as AnnotationType, CascadeTier } from '../../shared/types'
+import { COLORS, TIMING, CONFIDENCE } from '../../shared/constants'
+import type { ClaudeAnnotation as AnnotationType, CascadeTier, AnnotationCategory } from '../../shared/types'
 
 interface ClaudeAnnotationProps {
   annotation: AnnotationType
   onDismiss: (id: string) => void
+  isFocused?: boolean
 }
 
 const TIER_LABELS: Record<CascadeTier, string> = {
@@ -16,8 +17,17 @@ const TIER_LABELS: Record<CascadeTier, string> = {
   thinker: '✦ Deep Analysis',
 }
 
-export default function ClaudeAnnotationView({ annotation, onDismiss }: ClaudeAnnotationProps) {
-  const { id, content, position, tier, importance } = annotation
+const CATEGORY_COLORS: Partial<Record<AnnotationCategory, string>> = {
+  contradiction: COLORS.categoryContradiction,
+  connection: COLORS.categoryConnection,
+  suggestion: COLORS.categorySuggestion,
+  warning: COLORS.categoryWarning,
+  question: COLORS.categoryQuestion,
+  insight: COLORS.categoryInsight,
+}
+
+export default function ClaudeAnnotationView({ annotation, onDismiss, isFocused = true }: ClaudeAnnotationProps) {
+  const { id, content, position, tier, importance, confidence, category } = annotation
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [isDragging, setIsDragging] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
@@ -25,6 +35,9 @@ export default function ClaudeAnnotationView({ annotation, onDismiss }: ClaudeAn
 
   const maxWidth = tier === 'thinker' ? 360 : 280
   const fontSize = importance > 0.8 ? 14 : 13
+  const showCaveat = confidence < CONFIDENCE.addCaveat
+  const categoryColor = CATEGORY_COLORS[category] ?? COLORS.claudeAnnotation
+  const opacity = isFocused ? 1 : 0.3
 
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('[data-action]')) return
@@ -42,14 +55,24 @@ export default function ClaudeAnnotationView({ annotation, onDismiss }: ClaudeAn
   }, [isDragging])
 
   const handlePointerUp = useCallback(() => {
-    setIsDragging(false)
-  }, [])
+    if (isDragging) {
+      setIsDragging(false)
+      window.api.reportAnnotationInteraction(id, 'moved')
+    }
+  }, [isDragging, id])
+
+  const handleExpand = useCallback(() => {
+    setCollapsed(!collapsed)
+    if (collapsed) {
+      window.api.reportAnnotationInteraction(id, 'expanded')
+    }
+  }, [collapsed, id])
 
   return (
     <motion.div
       key={id}
       initial={{ opacity: 0, scale: 0.9, y: 6 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
+      animate={{ opacity, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ duration: TIMING.annotationFadeInMs / 1000, ease: 'easeOut' }}
       onPointerDown={handlePointerDown}
@@ -80,28 +103,12 @@ export default function ClaudeAnnotationView({ annotation, onDismiss }: ClaudeAn
         }}
       >
         {/* Action buttons */}
-        <div style={{
-          position: 'absolute',
-          top: 4,
-          right: 4,
-          display: 'flex',
-          gap: 2,
-        }}>
-          {/* Collapse/expand */}
-          <ActionButton
-            icon={collapsed ? '＋' : '−'}
-            title={collapsed ? 'Expand' : 'Collapse'}
-            onClick={() => setCollapsed(!collapsed)}
-          />
-          {/* Dismiss */}
-          <ActionButton
-            icon="✕"
-            title="Dismiss"
-            onClick={() => onDismiss(id)}
-          />
+        <div style={{ position: 'absolute', top: 4, right: 4, display: 'flex', gap: 2 }}>
+          <ActionButton icon={collapsed ? '＋' : '−'} title={collapsed ? 'Expand' : 'Collapse'} onClick={handleExpand} />
+          <ActionButton icon="✕" title="Dismiss" onClick={() => onDismiss(id)} />
         </div>
 
-        {/* Tier label */}
+        {/* Tier label + category dot + confidence badge */}
         <div style={{
           fontSize: 10,
           fontWeight: 600,
@@ -110,11 +117,31 @@ export default function ClaudeAnnotationView({ annotation, onDismiss }: ClaudeAn
           marginBottom: collapsed ? 0 : 4,
           paddingRight: 40,
           fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
         }}>
+          {/* Category dot */}
+          <div style={{
+            width: 6,
+            height: 6,
+            borderRadius: '50%',
+            background: categoryColor,
+            flexShrink: 0,
+          }} />
           {TIER_LABELS[tier]}
+          {showCaveat && (
+            <span style={{
+              color: COLORS.categoryWarning,
+              fontSize: 10,
+              fontWeight: 700,
+            }} title={`Confidence: ${Math.round(confidence * 100)}%`}>
+              ?
+            </span>
+          )}
         </div>
 
-        {/* Content — hidden when collapsed */}
+        {/* Content */}
         <AnimatePresence>
           {!collapsed && (
             <motion.div

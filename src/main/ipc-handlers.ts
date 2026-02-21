@@ -1,143 +1,205 @@
-// IPC handler registration connecting main process services to renderer
+// IPC handler registration: connects main process services to renderer
 
 import { ipcMain } from 'electron'
 import { getOverlayWindow } from './overlay-window'
 import { captureDesktop, compositeGestureOnScreenshot } from './screen-capture'
-import { runWatcher, runAnalyst, createAnnotationFromResponse } from './claude/cascade'
-import type { GestureCapture, ClaudeAnnotation, ModeChangeEvent, ThinkingEvent, ClaudeResponseEvent, GlassMode } from '../shared/types'
-
-// Track all active annotations so Claude can see what already exists
-const activeAnnotations: Map<string, ClaudeAnnotation> = new Map()
-
-function formatExistingAnnotations(): string {
-  if (activeAnnotations.size === 0) return ''
-
-  const lines = Array.from(activeAnnotations.values()).map(
-    (a) => `- [${a.id}] "${a.content}" (at roughly x:${Math.round(a.position.x)}, y:${Math.round(a.position.y)})`
-  )
-  return `\n\nYour existing annotations on the glass (you can update one instead of creating a new one if the user's gesture is about the same topic):\n${lines.join('\n')}`
-}
+import { runWatcher, runAnalyst, runAnalystFromWatcher } from './claude/cascade'
+import { resolveAnalystAction } from './annotation/resolver'
+import { worldModel } from './world-model/manager'
+import { storeInteraction } from './memory/memory-service'
+import { handleChatMessage } from './chat/handler'
+import { setAnalystBusy } from './claude/watcher-loop'
+import { getCurrentMode } from './hotkey'
+import type {
+  GestureCapture,
+  GlassMode,
+  ModeChangeEvent,
+  ThinkingEvent,
+  ClaudeResponseEvent,
+  ChatMessage,
+  ChatResponseEvent,
+  ContextUpdateEvent,
+  UserReaction,
+} from '../shared/types'
+import type { WorldModelDiff } from './world-model/differ'
 
 export function registerIpcHandlers(): void {
+  // --- Mode toggle ---
   ipcMain.on('set-draw-mode', (_event, enabled: boolean) => {
     const win = getOverlayWindow()
     if (!win) return
 
     if (enabled) {
       win.setIgnoreMouseEvents(false)
-      captureDesktop().then(() => {
-        console.log('[ipc] Desktop captured for compositing')
-      })
+      captureDesktop().then(() => console.log('[ipc] Desktop captured for compositing'))
     } else {
       win.setIgnoreMouseEvents(true, { forward: true })
     }
 
-    const modeEvent: ModeChangeEvent = {
-      mode: enabled ? 'draw' : 'interact-through',
-    }
-    win.webContents.send('mode-change', modeEvent)
+    win.webContents.send('mode-change', { mode: enabled ? 'draw' : 'interact-through' } satisfies ModeChangeEvent)
   })
 
-  ipcMain.on('dismiss-annotation', (_event, annotationId: string) => {
-    activeAnnotations.delete(annotationId)
-  })
-
+  // --- Gesture capture pipeline ---
   ipcMain.on('capture-gesture', async (_event, capture: GestureCapture) => {
     const win = getOverlayWindow()
     if (!win) return
 
     console.log('[ipc] Gesture captured, group:', capture.gestureGroupId)
+    setAnalystBusy(true)
 
-    const thinkingEvent: ThinkingEvent = {
-      tier: 'analyst',
-      active: true,
-      position: {
-        x: capture.bbox.x + capture.bbox.width / 2,
-        y: capture.bbox.y + capture.bbox.height / 2,
-      },
+    const center = {
+      x: capture.bbox.x + capture.bbox.width / 2,
+      y: capture.bbox.y + capture.bbox.height / 2,
     }
-    win.webContents.send('thinking-change', thinkingEvent)
+
+    win.webContents.send('thinking-change', { tier: 'analyst', active: true, position: center } satisfies ThinkingEvent)
 
     try {
-      const compositeBase64 = await compositeGestureOnScreenshot(
-        capture.gesturePng,
-        capture.bbox
-      )
-
+      const compositeBase64 = await compositeGestureOnScreenshot(capture.gesturePng, capture.bbox)
       if (!compositeBase64) {
         console.error('[ipc] Failed to composite gesture')
-        win.webContents.send('thinking-change', { ...thinkingEvent, active: false })
+        win.webContents.send('thinking-change', { tier: 'analyst', active: false, position: center } satisfies ThinkingEvent)
         return
       }
 
       const watcherResult = await runWatcher(compositeBase64, 'The user just drew an annotation on their screen.')
       console.log('[ipc] Watcher:', watcherResult.noticed)
 
-      win.webContents.send('thinking-change', {
-        tier: 'watcher' as const,
-        active: true,
-        position: thinkingEvent.position,
-      })
+      win.webContents.send('thinking-change', { tier: 'watcher', active: true, position: center } satisfies ThinkingEvent)
 
       if (watcherResult.escalate) {
-        // Build context with existing annotations so Claude can reason about relationships
-        let context = watcherResult.reason ?? 'User drew an annotation. Provide an insightful observation.'
-        context += formatExistingAnnotations()
-
+        const context = watcherResult.reason ?? 'User drew an annotation. Provide an insightful observation.'
         const analystResult = await runAnalyst(compositeBase64, context)
+        const resolved = resolveAnalystAction(analystResult, 'user_gesture', 'analyst', capture.bbox, capture.gestureGroupId)
 
-        if (analystResult.action === 'no_change') {
-          console.log('[ipc] Analyst: no change —', analystResult.reason)
-          win.webContents.send('claude-response', {
-            type: 'no_change',
-            reason: analystResult.reason,
-          } satisfies ClaudeResponseEvent)
-
-        } else if (analystResult.action === 'update_annotation') {
-          console.log('[ipc] Analyst: updating annotation', analystResult.annotationId)
-          const existing = activeAnnotations.get(analystResult.annotationId)
-          if (existing) {
-            existing.content = analystResult.content
-            existing.importance = analystResult.importance
-          }
-          win.webContents.send('claude-response', {
-            type: 'update',
-            updateId: analystResult.annotationId,
-            annotation: existing ?? createAnnotationFromResponse(
-              analystResult.content,
-              capture.bbox,
-              'analyst',
-              capture.gestureGroupId,
-              analystResult.importance
-            ),
-          } satisfies ClaudeResponseEvent)
-
+        if (resolved.type === 'annotation' && resolved.annotation) {
+          win.webContents.send('claude-response', { type: 'new', annotation: resolved.annotation } satisfies ClaudeResponseEvent)
+          await storeInteraction('user_gesture', watcherResult.noticed, resolved.annotation.content)
+        } else if (resolved.type === 'chat_clarification' && resolved.chatMessage) {
+          win.webContents.send('chat-response', { message: resolved.chatMessage } satisfies ChatResponseEvent)
         } else {
-          console.log('[ipc] Analyst: new annotation —', analystResult.content.slice(0, 60))
-          const annotation = createAnnotationFromResponse(
-            analystResult.content,
-            capture.bbox,
-            'analyst',
-            capture.gestureGroupId,
-            analystResult.importance
-          )
-          activeAnnotations.set(annotation.id, annotation)
-          win.webContents.send('claude-response', {
-            type: 'new',
-            annotation,
-          } satisfies ClaudeResponseEvent)
+          win.webContents.send('claude-response', { type: 'no_change', reason: resolved.reason } satisfies ClaudeResponseEvent)
         }
       }
     } catch (err) {
       console.error('[ipc] Error processing gesture:', err)
     } finally {
-      win.webContents.send('thinking-change', { ...thinkingEvent, active: false })
+      setAnalystBusy(false)
+      win.webContents.send('thinking-change', { tier: 'analyst', active: false, position: center } satisfies ThinkingEvent)
     }
   })
+
+  // --- Annotation dismissal ---
+  ipcMain.on('dismiss-annotation', (_event, annotationId: string) => {
+    worldModel.trackAnnotationInteraction(annotationId, 'dismissed')
+    worldModel.removeAnnotation(annotationId)
+  })
+
+  // --- Annotation interaction tracking ---
+  ipcMain.on('report-annotation-interaction', (_event, id: string, reaction: UserReaction) => {
+    worldModel.trackAnnotationInteraction(id, reaction)
+  })
+
+  // --- Chat ---
+  ipcMain.on('send-chat-message', async (_event, text: string) => {
+    const win = getOverlayWindow()
+    if (!win) return
+
+    win.webContents.send('thinking-change', { tier: 'analyst', active: true } satisfies ThinkingEvent)
+
+    try {
+      const result = await handleChatMessage(text)
+
+      win.webContents.send('chat-response', {
+        message: result.reply,
+        annotation: result.annotationResult?.annotation,
+      } satisfies ChatResponseEvent)
+
+      if (result.annotationResult?.annotation) {
+        win.webContents.send('claude-response', {
+          type: 'new',
+          annotation: result.annotationResult.annotation,
+        } satisfies ClaudeResponseEvent)
+      }
+    } catch (err) {
+      console.error('[ipc] Chat error:', err)
+      const errorMsg: ChatMessage = {
+        id: `chat-error-${Date.now()}`,
+        role: 'claude',
+        content: 'Sorry, I encountered an error processing your message.',
+        timestamp: Date.now(),
+      }
+      win.webContents.send('chat-response', { message: errorMsg } satisfies ChatResponseEvent)
+    } finally {
+      win.webContents.send('thinking-change', { tier: 'analyst', active: false } satisfies ThinkingEvent)
+    }
+  })
+
+  // --- Chat open/close (manage click-through) ---
+  ipcMain.on('set-chat-open', (_event, open: boolean) => {
+    const win = getOverlayWindow()
+    if (!win) return
+
+    if (open) {
+      win.setIgnoreMouseEvents(false)
+    } else {
+      const mode = getCurrentMode()
+      if (mode === 'interact-through') {
+        win.setIgnoreMouseEvents(true, { forward: true })
+      }
+    }
+  })
+
+  // --- Session intent ---
+  ipcMain.on('set-session-intent', (_event, intent: string) => {
+    worldModel.setSessionIntent(intent)
+    console.log('[ipc] Session intent set:', intent)
+  })
+
+  // --- Context focus ---
+  ipcMain.on('set-focused-context', (_event, contextId: string | null) => {
+    const win = getOverlayWindow()
+    if (!win) return
+    const contexts = worldModel.getWindowContexts()
+    win.webContents.send('context-update', { contexts, focusedContextId: contextId } satisfies ContextUpdateEvent)
+  })
+}
+
+// --- Watcher escalation handler (called from watcher-loop) ---
+export async function handleWatcherEscalation(reason: string, diff: WorldModelDiff, _confidence: number): Promise<void> {
+  const win = getOverlayWindow()
+  if (!win) return
+
+  setAnalystBusy(true)
+  win.webContents.send('thinking-change', { tier: 'analyst', active: true } satisfies ThinkingEvent)
+
+  try {
+    const analystResult = await runAnalystFromWatcher(reason, diff.summary)
+    const resolved = resolveAnalystAction(analystResult, 'watcher_escalation', 'analyst')
+
+    if (resolved.type === 'annotation' && resolved.annotation) {
+      win.webContents.send('claude-response', { type: 'new', annotation: resolved.annotation } satisfies ClaudeResponseEvent)
+      await storeInteraction('watcher_escalation', reason, resolved.annotation.content)
+    } else if (resolved.type === 'chat_clarification' && resolved.chatMessage) {
+      win.webContents.send('chat-response', { message: resolved.chatMessage } satisfies ChatResponseEvent)
+    }
+  } catch (err) {
+    console.error('[ipc] Watcher escalation error:', err)
+  } finally {
+    setAnalystBusy(false)
+    win.webContents.send('thinking-change', { tier: 'analyst', active: false } satisfies ThinkingEvent)
+  }
 }
 
 export function sendModeChange(mode: GlassMode): void {
   const win = getOverlayWindow()
   if (!win) return
   win.webContents.send('mode-change', { mode } satisfies ModeChangeEvent)
+}
+
+export function broadcastContextUpdate(): void {
+  const win = getOverlayWindow()
+  if (!win) return
+  const contexts = worldModel.getWindowContexts()
+  win.webContents.send('context-update', { contexts, focusedContextId: null } satisfies ContextUpdateEvent)
 }

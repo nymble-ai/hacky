@@ -1,5 +1,4 @@
-// Hook: manages annotation state (user + Claude) and thinking indicators
-// Supports new, update, and no_change responses from the analyst
+// Hook: manages annotation state with context-based filtering and thinking indicators
 
 import { useState, useEffect, useCallback } from 'react'
 import type { ClaudeAnnotation, ThinkingEvent, CascadeTier } from '../../shared/types'
@@ -10,7 +9,7 @@ interface ThinkingState {
   position: { x: number; y: number } | null
 }
 
-export function useAnnotations() {
+export function useAnnotations(focusedContextId: string | null) {
   const [annotations, setAnnotations] = useState<ClaudeAnnotation[]>([])
   const [thinking, setThinking] = useState<ThinkingState>({
     active: false,
@@ -26,12 +25,11 @@ export function useAnnotations() {
         setAnnotations((prev) =>
           prev.map((a) =>
             a.id === event.updateId
-              ? { ...a, content: event.annotation!.content, importance: event.annotation!.importance }
+              ? { ...a, ...event.annotation!, id: a.id }
               : a
           )
         )
       }
-      // 'no_change' — do nothing
       setThinking({ active: false, tier: null, position: null })
     })
 
@@ -46,9 +44,13 @@ export function useAnnotations() {
 
   const dismissAnnotation = useCallback((id: string) => {
     setAnnotations((prev) => prev.filter((a) => a.id !== id))
-    // Notify main process so it removes from Claude's context
-    window.api.dismissAnnotation?.(id)
+    window.api.dismissAnnotation(id)
   }, [])
 
-  return { annotations, thinking, dismissAnnotation }
+  const isAnnotationFocused = useCallback((annotation: ClaudeAnnotation): boolean => {
+    if (!focusedContextId) return true
+    return annotation.contextId === focusedContextId
+  }, [focusedContextId])
+
+  return { annotations, thinking, dismissAnnotation, isAnnotationFocused }
 }

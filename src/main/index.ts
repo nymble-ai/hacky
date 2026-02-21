@@ -1,16 +1,22 @@
 // Havruta main process entry point
 // Transparent AI thinking layer over your entire desktop
 
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, globalShortcut } from 'electron'
 import { createOverlayWindow } from './overlay-window'
 import { registerHotkey, unregisterHotkey } from './hotkey'
-import { registerIpcHandlers, sendModeChange } from './ipc-handlers'
+import { registerIpcHandlers, sendModeChange, handleWatcherEscalation, broadcastContextUpdate } from './ipc-handlers'
 import { captureDesktop } from './screen-capture'
+import { CHAT_HOTKEY } from '../shared/constants'
+import { worldModel } from './world-model/manager'
+import { startScreenpipePoller, stopScreenpipePoller } from './screenpipe/poller'
+import { initMemoryService, onSessionStart } from './memory/memory-service'
+import { startWatcherLoop, stopWatcherLoop } from './claude/watcher-loop'
+import type { TextMapEntry } from './world-model/differ'
 import dotenv from 'dotenv'
 
 dotenv.config()
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   registerIpcHandlers()
 
   const overlayWindow = createOverlayWindow()
@@ -30,6 +36,66 @@ app.whenReady().then(() => {
     sendModeChange(mode)
   })
 
+  // --- Chat hotkey (Cmd+Shift+C) ---
+  const chatRegistered = globalShortcut.register(CHAT_HOTKEY, () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (!win) return
+    win.webContents.send('toggle-chat')
+  })
+  if (chatRegistered) {
+    console.log(`[hotkey] Registered chat shortcut: ${CHAT_HOTKEY}`)
+  } else {
+    console.error(`[hotkey] Failed to register chat shortcut: ${CHAT_HOTKEY}`)
+  }
+
+  // --- Phase 2 initialization ---
+
+  const screenpipeRunning = await startScreenpipePoller((entries, windows) => {
+    const textMapEntries: TextMapEntry[] = entries.map((e) => ({
+      text: e.text,
+      x: e.x,
+      y: e.y,
+      width: e.width,
+      height: e.height,
+      windowId: e.windowId,
+      frameId: 0,
+      lastSeen: Date.now(),
+    }))
+
+    worldModel.updateWindows(new Map(
+      Array.from(windows.entries()).map(([id, w]) => [id, { ...w, lastSeen: Date.now() }])
+    ))
+
+    worldModel.updateFromOCR(textMapEntries, new Set(windows.keys()))
+    broadcastContextUpdate()
+  })
+
+  if (screenpipeRunning) {
+    console.log('[main] Screenpipe integration active')
+  }
+
+  const memoryAvailable = await initMemoryService()
+  if (memoryAvailable) {
+    const welcomeBack = await onSessionStart()
+    if (welcomeBack) {
+      console.log('[main] Memory:', welcomeBack)
+    }
+  }
+
+  startWatcherLoop(
+    (reason, diff, confidence) => handleWatcherEscalation(reason, diff, confidence),
+    (noticed) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win) {
+        win.webContents.send('thinking-change', { tier: 'watcher', active: true })
+        setTimeout(() => {
+          win.webContents.send('thinking-change', { tier: 'watcher', active: false })
+        }, 1000)
+      }
+    }
+  )
+  console.log('[main] Watcher loop active')
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createOverlayWindow()
@@ -39,6 +105,8 @@ app.whenReady().then(() => {
 
 app.on('will-quit', () => {
   unregisterHotkey()
+  stopScreenpipePoller()
+  stopWatcherLoop()
 })
 
 app.on('window-all-closed', () => {

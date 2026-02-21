@@ -8,6 +8,18 @@ export type CascadeTier = 'watcher' | 'analyst' | 'thinker'
 
 export type AnnotationAuthor = 'user' | 'claude'
 
+export type AnnotationTrigger = 'user_gesture' | 'watcher_escalation' | 'chat_message' | 'follow_up' | 'session_resume'
+
+export type AnnotationCategory =
+  | 'contradiction' | 'connection' | 'suggestion' | 'question'
+  | 'summary' | 'warning' | 'insight' | 'explanation' | 'clarification_needed'
+
+export type AnnotationStatus = 'active' | 'fading' | 'ghosted' | 'resolved' | 'dismissed'
+
+export type AnnotationUrgency = 'low' | 'normal' | 'high' | 'time_sensitive'
+
+export type UserReaction = 'none' | 'expanded' | 'dismissed' | 'moved' | 'asked_followup'
+
 export interface BoundingBox {
   x: number
   y: number
@@ -20,13 +32,37 @@ export interface GestureCapture {
   gesturePng: string // base64
   shapeIds: string[]
   gestureGroupId: string
-  previousAnnotationId?: string // if this is a modification of an existing gesture
+  previousAnnotationId?: string
 }
 
 export type AnalystAction =
-  | { action: 'new_annotation'; content: string; importance: number }
-  | { action: 'update_annotation'; annotationId: string; content: string; importance: number }
+  | {
+      action: 'new_annotation'
+      content: string
+      importance: number
+      confidence: number
+      category: AnnotationCategory
+      urgency?: AnnotationUrgency
+      anchorText?: string
+      anchorWindow?: string
+      relatedAnnotationIds?: string[]
+      parentAnnotationId?: string
+    }
+  | {
+      action: 'update_annotation'
+      annotationId: string
+      content: string
+      importance: number
+      confidence: number
+      category: AnnotationCategory
+    }
   | { action: 'no_change'; reason: string }
+  | {
+      action: 'clarification_needed'
+      question: string
+      confidence: number
+      context: string
+    }
 
 export interface ClaudeAnnotation {
   id: string
@@ -34,9 +70,46 @@ export interface ClaudeAnnotation {
   content: string
   position: { x: number; y: number }
   importance: number
+
+  // Temporal
   createdAt: number
+  updatedAt: number
+  triggeredAt: number
+
+  // Provenance
+  trigger: AnnotationTrigger
+  parentAnnotationId?: string
   gestureGroupId?: string
+
+  // Confidence + Classification
+  confidence: number
+  category: AnnotationCategory
+
+  // Context Anchoring
+  contextId?: string
+  anchorText?: string
+  anchorWindow?: string
+
+  // Relationships
+  relatedAnnotationIds: string[]
+
+  // User Interaction
+  userReaction: UserReaction
+  lastInteractedAt?: number
+
+  // Lifecycle
+  status: AnnotationStatus
+  resolvedReason?: string
+
+  // Urgency
+  urgency: AnnotationUrgency
+  relevanceDecayMinutes?: number
+
+  // Memory linkage
+  memoryIds: string[]
 }
+
+// --- IPC Event Types ---
 
 export interface ModeChangeEvent {
   mode: GlassMode
@@ -55,6 +128,34 @@ export interface ThinkingEvent {
   position?: { x: number; y: number }
 }
 
+export interface ChatMessage {
+  id: string
+  role: 'user' | 'claude'
+  content: string
+  timestamp: number
+  annotationIds?: string[]
+}
+
+export interface ChatResponseEvent {
+  message: ChatMessage
+  annotation?: ClaudeAnnotation
+}
+
+export interface WindowContext {
+  contextId: string
+  appName: string
+  windowTitle: string
+  annotationCount: number
+  lastSeen: number
+}
+
+export interface ContextUpdateEvent {
+  contexts: WindowContext[]
+  focusedContextId: string | null
+}
+
+// --- Preload API ---
+
 export interface HavrutaAPI {
   setDrawMode: (enabled: boolean) => void
   captureGesture: (capture: GestureCapture) => void
@@ -62,6 +163,19 @@ export interface HavrutaAPI {
   onModeChange: (callback: (event: ModeChangeEvent) => void) => void
   onClaudeResponse: (callback: (event: ClaudeResponseEvent) => void) => void
   onThinkingChange: (callback: (event: ThinkingEvent) => void) => void
+
+  sendChatMessage: (message: string) => void
+  onChatResponse: (callback: (event: ChatResponseEvent) => void) => void
+
+  setFocusedContext: (contextId: string | null) => void
+  onContextUpdate: (callback: (event: ContextUpdateEvent) => void) => void
+
+  setSessionIntent: (intent: string) => void
+
+  reportAnnotationInteraction: (id: string, reaction: UserReaction) => void
+
+  onToggleChat: (callback: () => void) => void
+  setChatOpen: (open: boolean) => void
 }
 
 declare global {

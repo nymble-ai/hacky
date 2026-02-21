@@ -1,4 +1,4 @@
-// Claude API client wrapper with streaming support
+// Claude API client wrapper: vision, text-only, and streaming
 
 import Anthropic from '@anthropic-ai/sdk'
 
@@ -49,6 +49,32 @@ export async function callClaudeVision(request: ClaudeVisionRequest): Promise<st
       {
         role: 'user',
         content: userContent,
+      },
+    ],
+  })
+
+  const textBlock = response.content.find((block) => block.type === 'text')
+  return textBlock?.text ?? ''
+}
+
+export interface ClaudeTextRequest {
+  model: string
+  systemPrompt: string
+  userText: string
+  maxTokens?: number
+}
+
+export async function callClaudeText(request: ClaudeTextRequest): Promise<string> {
+  const anthropic = getClaudeClient()
+
+  const response = await anthropic.messages.create({
+    model: request.model,
+    max_tokens: request.maxTokens ?? 1024,
+    system: request.systemPrompt,
+    messages: [
+      {
+        role: 'user',
+        content: request.userText,
       },
     ],
   })

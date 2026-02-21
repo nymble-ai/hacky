@@ -6,6 +6,9 @@ import type {
   ModeChangeEvent,
   ClaudeResponseEvent,
   ThinkingEvent,
+  ChatResponseEvent,
+  ContextUpdateEvent,
+  UserReaction,
   HavrutaAPI,
 } from '../shared/types'
 
@@ -32,6 +35,38 @@ const api: HavrutaAPI = {
 
   onThinkingChange: (callback: (event: ThinkingEvent) => void) => {
     ipcRenderer.on('thinking-change', (_event, data: ThinkingEvent) => callback(data))
+  },
+
+  sendChatMessage: (message: string) => {
+    ipcRenderer.send('send-chat-message', message)
+  },
+
+  onChatResponse: (callback: (event: ChatResponseEvent) => void) => {
+    ipcRenderer.on('chat-response', (_event, data: ChatResponseEvent) => callback(data))
+  },
+
+  setFocusedContext: (contextId: string | null) => {
+    ipcRenderer.send('set-focused-context', contextId)
+  },
+
+  onContextUpdate: (callback: (event: ContextUpdateEvent) => void) => {
+    ipcRenderer.on('context-update', (_event, data: ContextUpdateEvent) => callback(data))
+  },
+
+  setSessionIntent: (intent: string) => {
+    ipcRenderer.send('set-session-intent', intent)
+  },
+
+  reportAnnotationInteraction: (id: string, reaction: UserReaction) => {
+    ipcRenderer.send('report-annotation-interaction', id, reaction)
+  },
+
+  onToggleChat: (callback: () => void) => {
+    ipcRenderer.on('toggle-chat', () => callback())
+  },
+
+  setChatOpen: (open: boolean) => {
+    ipcRenderer.send('set-chat-open', open)
   },
 }
 
