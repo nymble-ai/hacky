@@ -1,4 +1,6 @@
-# Glass — Product Requirements Document
+# Havruta — Product Requirements Document
+
+> **Havruta** (חַבְרוּתָא) — Aramaic for "study partner." In the Talmudic tradition, learning happens not alone but in pairs, challenging and building on each other's thinking.
 
 **A transparent AI thinking layer over your entire desktop.**
 
@@ -12,17 +14,17 @@ Knowledge workers switch between applications 1,300+ times per day. Their thinki
 
 Every AI tool today asks you to leave your work and enter its world. You copy text into ChatGPT. You switch to a separate AI app. You describe your context in a prompt box. This is the fundamental interaction failure: AI lives in a separate room from your actual work.
 
-Glass solves this by putting AI *on top of* your work rather than beside it.
+Havruta solves this by putting AI *on top of* your work rather than beside it.
 
 ---
 
 ## The Product
 
-Glass is a transparent overlay that sits on top of your entire desktop — like a sheet of glass laid over your desk. Behind the glass: your actual applications, exactly as they are. On the glass: a shared whiteboard where you and Claude think together about what's in front of you.
+Havruta is a transparent overlay that sits on top of your entire desktop — like a sheet of glass laid over your desk. Behind the glass: your actual applications, exactly as they are. On the glass: a shared whiteboard where you and Claude think together about what's in front of you.
 
 You can see everything behind the glass. You can draw on the glass — circles, arrows, sticky notes, freeform annotations. Claude can see what you see and what you draw, and it draws back — surfacing connections, contradictions, and insights that span across every application visible on your screen.
 
-The glass doesn't integrate with your apps. It doesn't require plugins, APIs, or permissions. It doesn't know about your apps. It simply *looks at your screen* the way a colleague standing behind you would — and thinks about what it sees.
+Havruta doesn't integrate with your apps. It doesn't require plugins, APIs, or permissions. It doesn't know about your apps. It simply *looks at your screen* the way a study partner sitting behind you would — and thinks about what it sees.
 
 ---
 
@@ -55,7 +57,7 @@ Claude's annotations are visually distinct from the user's (different color fami
 
 ### What Claude Never Does
 
-- Modify the actual content of any application. Glass is read-only with respect to the apps underneath.
+- Modify the actual content of any application. Havruta is read-only with respect to the apps underneath.
 - Take action without the user's awareness. Every Claude annotation is visibly authored by Claude.
 - Clutter the screen with unsolicited observations. Claude's ambient contributions are governed by the attention model described below.
 
@@ -102,7 +104,7 @@ This division of labor plays to each system's strengths: Claude does the thinkin
 
 ## The World Model
 
-Glass maintains an internal representation of the current screen state called the World Model. This is the single source of truth for what's on screen.
+Havruta maintains an internal representation of the current screen state called the World Model. This is the single source of truth for what's on screen.
 
 ```
 World Model:
@@ -126,7 +128,7 @@ This means the vast majority of Claude interactions are text-only, which are fas
 
 ## Incremental Processing
 
-Glass must never reprocess the entire screen when only a small part changed. The system uses region-based change detection:
+Havruta must never reprocess the entire screen when only a small part changed. The system uses region-based change detection:
 
 **Screen is divided into a grid of tiles.** Each tile is hashed. On a regular interval (every 500ms), tiles are re-hashed. Only tiles whose hash changed are flagged as dirty.
 
@@ -138,7 +140,9 @@ Glass must never reprocess the entire screen when only a small part changed. The
 
 ## The Intelligence Cascade
 
-Glass uses a tiered model architecture where different levels of AI capability are deployed based on what's needed. This isn't just a cost optimization — it fundamentally shapes the user experience by providing different response speeds for different types of thinking.
+Havruta uses a tiered model architecture where different levels of AI capability are deployed based on what's needed. This isn't just a cost optimization — it fundamentally shapes the user experience by providing different response speeds for different types of thinking.
+
+**Implementation approach:** Build the Watcher/Analyst/Thinker routing layer from day one, even if all three initially point to the same model. The escalation logic, the per-tier thinking indicators, and the parallel execution infrastructure should exist in the architecture from the start. Swapping in faster or more capable models per tier should be a configuration change, not a rewrite.
 
 ### Tier 1: The Watcher (fast model, always on)
 
@@ -195,7 +199,7 @@ No annotation ever appears without the user understanding where it came from and
 
 ## Clutter Management
 
-The glass will become unusable if every observation Claude has ever made remains visible at full opacity. Glass needs an intelligent annotation lifecycle.
+The glass will become unusable if every observation Claude has ever made remains visible at full opacity. Havruta needs an intelligent annotation lifecycle.
 
 ### Annotation Properties
 
@@ -240,7 +244,7 @@ The user can update intent at any time by writing a sticky note addressed to Cla
 
 ## Real-Time Assistance During Active Work
 
-When the user is actively working (typing a document, building a spreadsheet, composing a message), Glass shifts to a different mode:
+When the user is actively working (typing a document, building a spreadsheet, composing a message), Havruta shifts to a different mode:
 
 ### Passive Observation (default during active work)
 
@@ -321,31 +325,35 @@ Not all of Claude's observations are equally important. The visual treatment sho
 
 ---
 
-## Hackathon Scope vs. Full Vision
+## Hackathon Scope
 
-### What to Build for the Hackathon (48 hours)
+### Core (must ship — in priority order)
 
 1. **Transparent overlay window** that sits on top of the desktop with proper click-through behavior and a hotkey toggle for draw/interact modes.
 2. **Drawing tools** on the glass: circle, arrow, sticky note, freeform.
 3. **Screenshot capture** of the area around user gestures, composited with the annotation, sent to Claude's vision for interpretation.
 4. **Claude response rendering** with text-anchored positioning — Claude's annotations placed at the right screen locations using an OCR-based coordinate registry.
-5. **One compelling demo scenario** with real applications open underneath — showing the full loop of: user annotates → Claude interprets → Claude responds with cross-application insight → user engages with Claude's response.
-6. **Visible thinking indicators** so Claude's contributions feel like collaboration, not random pop-ups.
+5. **Visible thinking indicators** so Claude's contributions feel like collaboration, not random pop-ups.
+6. **Three-tier intelligence cascade routing layer** — Watcher/Analyst/Thinker architecture built from day one, initially all routing to a single model, with Haiku and Opus swapped in once the core loop works.
+7. **One compelling demo scenario** with real applications open underneath — showing the full loop of: user annotates → Claude interprets → Claude responds with cross-application insight → user engages with Claude's response.
 
-### What's Deferred to Post-Hackathon
+### Build after core works
 
-- Incremental screen diffing (full screenshot per interaction is fine for demo)
-- Three-tier model cascade (single model is fine for demo)
-- Smart clutter management (manual dismiss is fine for demo)
-- Session context / intent questions
-- Retreat-during-flow behavior
-- Annotation lifecycle and aging
-- Persistent sessions (save and restore glass state)
+8. **Incremental screen diffing** — tile-based hashing, only reprocess dirty regions.
+9. **Swap in tiered models** — Haiku for Watcher, Sonnet for Analyst, Opus for Thinker.
+10. **Smart clutter management** — proximity-based focus, opacity aging, dense-region clustering.
+11. **Session context / intent questions** — "What should I focus on?" prompt at session start.
+12. **Real-time assistance during active typing** — passive observation, surface single most useful insight on pause.
+
+### Deferred (post-hackathon)
+
+- Retreat-during-flow behavior (annotations auto-retreat when user is typing nearby)
+- Persistent sessions (save and restore glass state across restarts)
 
 ### The Demo Script
 
 1. **Open real applications** — a document, a browser tab with research, a messaging app, a spreadsheet. Actual work, actual mess.
-2. **Activate Glass.** The overlay descends. Everything dims slightly. The glass is present.
+2. **Activate Havruta.** The overlay descends. Everything dims slightly. The glass is present.
 3. **Circle something in the document.** Claude acknowledges — a small pulse appears. Then a note materializes: Claude interpreted what you circled and adds context.
 4. **Draw an arrow to something in another app.** Claude sees the connection and responds — maybe confirming the link, maybe noting a contradiction between the two items.
 5. **Claude contributes unprompted** — drawing a connection the user hadn't made, between content in two different windows. A thinking indicator appears first, then the annotation fades in.
@@ -356,7 +364,7 @@ Not all of Claude's observations are equally important. The visual treatment sho
 
 ## The Pitch
 
-> "Every AI tool today is a room you walk into. You leave your work, enter the AI's world, describe your context, get an answer, and carry it back. We built something different. Glass is a transparent thinking layer that sits on top of your entire desktop. You don't leave your tools. You don't import anything. You just pull down the glass and start thinking — drawing circles, connecting ideas across apps, asking questions about what's in front of you. And Claude is on the glass with you, seeing what you see, finding connections you missed, and surfacing contradictions you didn't notice. The user is always the one holding the pen. Claude is the collaborator who happens to be able to read six documents at once."
+> "Every AI tool today is a room you walk into. You leave your work, enter the AI's world, describe your context, get an answer, and carry it back. We built Havruta — a transparent thinking layer you pull down over your entire desktop. You don't leave your tools. You don't import anything. You just pull down the glass and start thinking — drawing circles, connecting ideas across apps, asking questions about what's in front of you. And Claude is on the glass with you, seeing what you see, finding connections you missed, and surfacing contradictions you didn't notice. The user is always the one holding the pen. Claude is the study partner who happens to be able to read six documents at once."
 
 ---
 
@@ -368,4 +376,4 @@ Not all of Claude's observations are equally important. The visual treatment sho
 
 **Integration.** Claude doesn't just generate text behind a pretty interface. It *sees your screen*, *interprets your gestures*, *reasons across your applications*, and *places its thinking at the right locations*. The intelligence is the interface.
 
-**The Papert connection.** "Every AI interface today forces you to describe your thinking in a text box. Glass lets you draw your thinking directly. The circle IS the prompt. The arrow IS the query. You think by marking, connecting, and arranging — and Claude thinks back by doing the same. The user is always the builder. The glass is just the surface where construction happens."
+**The Papert connection.** "Every AI interface today forces you to describe your thinking in a text box. Havruta lets you draw your thinking directly. The circle IS the prompt. The arrow IS the query. You think by marking, connecting, and arranging — and Claude thinks back by doing the same. The user is always the builder. The glass is just the surface where construction happens."
