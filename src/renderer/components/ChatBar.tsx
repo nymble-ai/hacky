@@ -51,7 +51,14 @@ export default function ChatBar({ onFocusChange, annotations = [], sessionSummar
 
   useEffect(() => {
     window.api.onToggleChat(() => {
-      setState((s) => (s === 'pill' ? 'bar' : s === 'bar' ? 'panel' : 'bar'))
+      setState((s) => {
+        const next = s === 'pill' ? 'bar' : s === 'bar' ? 'panel' : 'bar'
+        if (next !== 'pill') {
+          setActiveTab('chat')
+          setTimeout(() => inputRef.current?.focus(), 150)
+        }
+        return next
+      })
     })
   }, [])
 
@@ -90,7 +97,7 @@ export default function ChatBar({ onFocusChange, annotations = [], sessionSummar
         <motion.div
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
-          onClick={() => setState('bar')}
+          onClick={() => { setState('bar'); setActiveTab('chat'); setTimeout(() => inputRef.current?.focus(), 150) }}
           style={{
             padding: '8px 16px',
             borderRadius: 20,
@@ -142,7 +149,7 @@ export default function ChatBar({ onFocusChange, annotations = [], sessionSummar
     <div onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave} style={containerStyle}>
       {isFocus && (
         <div
-          onClick={() => setState('panel')}
+          onClick={() => { setState('panel'); window.api.setOverlayInteractive(false) }}
           style={{
             position: 'absolute',
             inset: 0,
@@ -196,7 +203,7 @@ export default function ChatBar({ onFocusChange, annotations = [], sessionSummar
             {isFocus && (
               <HeaderBtn icon="⤡" title="Exit focus" onClick={() => setState('panel')} />
             )}
-            <HeaderBtn icon="✕" title="Close" onClick={() => setState('pill')} />
+            <HeaderBtn icon="✕" title="Close" onClick={() => { setState('pill'); window.api.setOverlayInteractive(false) }} />
           </div>
         </div>
 
