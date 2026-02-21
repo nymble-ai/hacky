@@ -1,0 +1,1366 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Hevrutah</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100vw; height: 100vh; overflow: hidden;
+      background: transparent;
+      font-family: 'IBM Plex Mono', monospace;
+      user-select: none; cursor: default;
+    }
+
+    /* ===== GLASS SURFACE ===== */
+    #glass-surface {
+      position: fixed; inset: 0;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.3s ease-out;
+    }
+    #glass-surface.active { opacity: 1; pointer-events: auto; }
+
+    /* Screenshot background — the frozen desktop */
+    #screenshot-bg {
+      position: fixed; top: 0; left: 0; width: 75%; height: 100%;
+      object-fit: cover; z-index: 1;
+      background: #0a0c19;
+    }
+
+    /* Subtle overlay on the screenshot for contrast */
+    #screenshot-overlay {
+      position: fixed; top: 0; left: 0; width: 75%; height: 100%;
+      background: rgba(0, 0, 0, 0.03);
+      z-index: 2; pointer-events: none;
+    }
+
+    /* Faint grid dots on the glass */
+    #glass-grid {
+      position: fixed; top: 0; left: 0; width: 75%; height: 100%;
+      pointer-events: none; z-index: 3;
+      background-image: radial-gradient(circle, rgba(255,255,255,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+
+    /* Top edge glow on activation */
+    #pull-down-edge {
+      position: fixed; top: 0; left: 0; right: 0; height: 3px;
+      background: linear-gradient(90deg, transparent 0%, rgba(129,140,248,0.3) 20%, rgba(129,140,248,0.6) 50%, rgba(129,140,248,0.3) 80%, transparent 100%);
+      opacity: 0; transform: scaleX(0);
+      transition: all 0.3s ease-out; pointer-events: none; z-index: 200;
+    }
+    #glass-surface.active #pull-down-edge { opacity: 1; transform: scaleX(1); }
+
+    /* ===== SVG CANVAS (left 75%) ===== */
+    #canvas-svg {
+      position: fixed; top: 0; left: 0; width: 75%; height: 100%; z-index: 10;
+    }
+    #annotations-layer {
+      position: fixed; top: 0; left: 0; width: 75%; height: 100%;
+      z-index: 20; pointer-events: none;
+    }
+
+    /* ===== CLAUDE PANEL (right 25%) — frosted white ===== */
+    #claude-panel {
+      position: fixed; top: 0; right: 0; width: 25%; min-width: 300px; height: 100%;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(28px) saturate(1.4);
+      border-left: 1px solid rgba(0, 0, 0, 0.08);
+      z-index: 50;
+      display: flex; flex-direction: column;
+      opacity: 0; transform: translateX(100%);
+      transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    }
+    #glass-surface.active #claude-panel { opacity: 1; transform: translateX(0); }
+
+    .panel-header {
+      padding: 20px 24px 12px;
+      border-bottom: 1px solid rgba(0,0,0,0.06);
+      flex-shrink: 0;
+    }
+    .panel-title {
+      font-size: 11px; font-weight: 500;
+      text-transform: uppercase; letter-spacing: 0.15em;
+      color: rgba(0, 0, 0, 0.4); margin-bottom: 4px;
+    }
+    .panel-subtitle {
+      font-family: Georgia, 'Times New Roman', serif; font-size: 14px;
+      color: rgba(0, 0, 0, 0.3);
+    }
+
+    /* Mode buttons row in panel */
+    .panel-modes {
+      padding: 10px 16px;
+      border-bottom: 1px solid rgba(0,0,0,0.06);
+      display: flex; align-items: center; gap: 6px;
+      flex-shrink: 0;
+    }
+    .mode-btn {
+      flex: 1; padding: 8px 4px; border: none; border-radius: 8px;
+      background: rgba(0,0,0,0.04); color: rgba(0,0,0,0.5);
+      font-size: 12px; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      transition: all 0.15s ease;
+      font-family: 'IBM Plex Mono', monospace;
+    }
+    .mode-btn:hover { background: rgba(0,0,0,0.08); color: rgba(0,0,0,0.8); }
+    .mode-btn .mode-icon { font-size: 18px; }
+    .mode-btn .mode-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.05em; }
+
+    .panel-mode {
+      padding: 8px 24px;
+      border-bottom: 1px solid rgba(0,0,0,0.04);
+      display: flex; align-items: center; gap: 10px;
+      font-size: 12px; color: rgba(0,0,0,0.4);
+      flex-shrink: 0; min-height: 36px;
+    }
+    .thinking-dots { display: inline-flex; gap: 3px; }
+    .thinking-dots span {
+      width: 4px; height: 4px; border-radius: 50%;
+      background: rgba(0, 0, 0, 0.4);
+      animation: thinkPulse 1.4s ease-in-out infinite;
+    }
+    .thinking-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .thinking-dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes thinkPulse {
+      0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); }
+      40% { opacity: 1; transform: scale(1.2); }
+    }
+
+    .panel-content {
+      flex: 1; overflow-y: auto; padding: 16px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .panel-content::-webkit-scrollbar { width: 4px; }
+    .panel-content::-webkit-scrollbar-track { background: transparent; }
+    .panel-content::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.1); border-radius: 2px; }
+
+    .panel-empty {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      height: 100%; color: rgba(0,0,0,0.2);
+      text-align: center; gap: 12px;
+    }
+    .panel-empty .empty-icon { font-size: 32px; opacity: 0.3; }
+    .panel-empty .empty-text { font-family: Georgia, 'Times New Roman', serif; font-size: 16px; line-height: 1.5; }
+    .panel-empty .empty-hint { font-size: 11px; opacity: 0.4; }
+
+    /* ===== PANEL CARDS ===== */
+    .panel-card {
+      background: rgba(0,0,0,0.02);
+      border: 1px solid rgba(0,0,0,0.06);
+      border-radius: 10px; padding: 14px 16px;
+      animation: cardSlideIn 0.4s ease-out;
+      transition: background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+      cursor: pointer;
+    }
+    .panel-card:hover { background: rgba(0,0,0,0.04); }
+    .panel-card.highlighted {
+      box-shadow: 0 0 12px var(--card-glow, rgba(129,140,248,0.3));
+      border-color: var(--card-glow, rgba(129,140,248,0.3));
+      background: rgba(0,0,0,0.03);
+    }
+    @keyframes cardSlideIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .panel-card .card-header {
+      display: flex; align-items: center; gap: 8px;
+      margin-bottom: 8px; font-size: 10px;
+      text-transform: uppercase; letter-spacing: 0.1em;
+      color: rgba(0,0,0,0.35);
+    }
+    .panel-card .card-color-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .panel-card .card-from-to {
+      font-size: 11px; color: rgba(0,0,0,0.4); margin-bottom: 6px;
+    }
+    .panel-card .card-text {
+      font-family: Georgia, 'Times New Roman', serif; font-size: 14px;
+      line-height: 1.6; color: rgba(0,0,0,0.75);
+    }
+    .panel-card .card-strength {
+      margin-top: 8px; display: flex; align-items: center; gap: 6px;
+      font-size: 10px; color: rgba(0,0,0,0.25);
+    }
+    .strength-bar {
+      width: 40px; height: 3px;
+      background: rgba(0,0,0,0.06);
+      border-radius: 2px; overflow: hidden;
+    }
+    .strength-fill { height: 100%; border-radius: 2px; }
+
+    .panel-card .presence-name-tag {
+      font-size: 11px; font-weight: 600;
+      letter-spacing: 0.05em; margin-bottom: 6px;
+    }
+
+    .panel-divider {
+      display: flex; align-items: center; gap: 12px;
+      padding: 8px 0; font-size: 10px;
+      text-transform: uppercase; letter-spacing: 0.12em;
+      color: rgba(0,0,0,0.2);
+    }
+    .panel-divider::after {
+      content: ''; flex: 1; height: 1px;
+      background: rgba(0,0,0,0.08);
+    }
+
+    /* ===== TOOLBAR ===== */
+    #toolbar {
+      position: fixed; left: 16px; top: 50%;
+      transform: translateY(-50%) translateX(-60px);
+      display: flex; flex-direction: column; gap: 4px;
+      background: rgba(20, 16, 36, 0.85);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px; padding: 8px;
+      z-index: 100;
+      transition: transform 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    }
+    #glass-surface.active #toolbar { transform: translateY(-50%) translateX(0); }
+
+    .tool-btn {
+      width: 40px; height: 40px; border: none; border-radius: 8px;
+      background: transparent; color: rgba(255,255,255,0.5);
+      font-size: 18px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.15s ease;
+    }
+    .tool-btn:hover { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.9); }
+    .tool-btn.active { background: rgba(129,140,248,0.2); color: #818cf8; }
+
+    /* ===== STATUS BAR ===== */
+    #status-bar {
+      position: fixed; bottom: 0; left: 0; width: 75%; height: 32px;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 20px;
+      background: rgba(10, 8, 20, 0.7);
+      backdrop-filter: blur(12px);
+      border-top: 1px solid rgba(255,255,255,0.05);
+      font-size: 11px; color: rgba(255,255,255,0.4);
+      z-index: 100;
+      transform: translateY(32px);
+      transition: transform 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    }
+    #glass-surface.active #status-bar { transform: translateY(0); }
+    #status-bar .status-left, #status-bar .status-center, #status-bar .status-right {
+      display: flex; align-items: center; gap: 16px;
+    }
+    .status-indicator { display: inline-flex; align-items: center; gap: 6px; }
+    .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #818cf8; }
+    .shortcut-hint { opacity: 0.35; }
+
+    /* ===== GLASS ANNOTATIONS ===== */
+    .sticky-note {
+      position: absolute; min-width: 120px; max-width: 240px;
+      padding: 12px 16px; border-radius: 6px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 13px; line-height: 1.5;
+      z-index: 20; cursor: move;
+      animation: fadeIn 0.4s ease-out;
+    }
+    .sticky-note.user {
+      background: rgba(251,191,36,0.12);
+      border: 1px solid rgba(251,191,36,0.25);
+      color: #fbbf24;
+    }
+    .sticky-note .note-header {
+      font-size: 10px; text-transform: uppercase;
+      letter-spacing: 0.08em; opacity: 0.5; margin-bottom: 6px;
+    }
+    .sticky-note textarea {
+      background: transparent; border: none; outline: none;
+      color: inherit; font: inherit; width: 100%;
+      resize: none; line-height: inherit;
+    }
+
+    /* Glass markers — small indicators that point to content */
+    .glass-marker {
+      position: absolute; z-index: 25;
+      pointer-events: none;
+      animation: markerAppear 0.5s ease-out;
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+    .glass-marker.dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      border: 2px solid var(--marker-color);
+      background: transparent;
+    }
+    .glass-marker.diamond {
+      width: 10px; height: 10px;
+      border: 2px solid var(--marker-color);
+      background: transparent;
+      transform: rotate(45deg);
+      border-radius: 2px;
+    }
+    .glass-marker.arrow {
+      width: 0; height: 0;
+      border-left: 6px solid transparent;
+      border-right: 6px solid transparent;
+      border-top: 10px solid var(--marker-color);
+    }
+    .glass-marker.crosshair {
+      width: 14px; height: 14px;
+    }
+    .glass-marker.crosshair::before,
+    .glass-marker.crosshair::after {
+      content: ''; position: absolute;
+      background: var(--marker-color);
+    }
+    .glass-marker.crosshair::before {
+      width: 2px; height: 14px; left: 6px; top: 0;
+    }
+    .glass-marker.crosshair::after {
+      width: 14px; height: 2px; top: 6px; left: 0;
+    }
+    .glass-marker.corner {
+      width: 12px; height: 12px;
+      border-left: 2px solid var(--marker-color);
+      border-top: 2px solid var(--marker-color);
+    }
+
+    .glass-marker.illuminated.dot {
+      background: var(--marker-color);
+      transform: scale(1.4);
+      box-shadow: 0 0 6px var(--marker-color);
+    }
+    .glass-marker.illuminated.diamond {
+      background: var(--marker-color);
+      transform: rotate(45deg) scale(1.4);
+      box-shadow: 0 0 6px var(--marker-color);
+    }
+    .glass-marker.illuminated.arrow {
+      transform: scale(1.4);
+      filter: drop-shadow(0 0 4px var(--marker-color));
+    }
+    .glass-marker.illuminated.crosshair {
+      transform: scale(1.3);
+      filter: drop-shadow(0 0 4px var(--marker-color));
+    }
+    .glass-marker.illuminated.corner {
+      transform: scale(1.3);
+      box-shadow: 0 0 6px var(--marker-color);
+    }
+
+    @keyframes markerAppear {
+      from { opacity: 0; transform: scale(0); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes cardSlideIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ===== WHITEBOARD MODE ===== */
+    #whiteboard {
+      position: fixed; top: 0; left: 0; width: 75%; height: 100%;
+      background: #fafafa;
+      z-index: 30;
+      display: none;
+      flex-direction: column;
+    }
+    #whiteboard.active { display: flex; }
+
+    .wb-header {
+      display: flex; align-items: center; gap: 12px;
+      padding: 16px 24px;
+      border-bottom: 1px solid rgba(0,0,0,0.08);
+      background: white;
+      flex-shrink: 0;
+    }
+    .wb-back {
+      background: none; border: 1px solid rgba(0,0,0,0.15);
+      border-radius: 6px; padding: 6px 14px;
+      font-size: 13px; cursor: pointer; color: rgba(0,0,0,0.6);
+      font-family: 'IBM Plex Mono', monospace;
+      transition: all 0.15s ease;
+    }
+    .wb-back:hover { background: rgba(0,0,0,0.04); color: rgba(0,0,0,0.9); }
+    .wb-title {
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 16px; font-weight: 600;
+      color: rgba(0,0,0,0.8);
+      flex: 1;
+    }
+
+    .wb-canvas {
+      flex: 1; position: relative; overflow: hidden;
+    }
+    .wb-canvas svg {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+    }
+
+    /* Whiteboard cards/nodes — draggable idea cards on the canvas */
+    .wb-node {
+      position: absolute;
+      background: white;
+      border: 1px solid rgba(0,0,0,0.1);
+      border-radius: 10px;
+      padding: 16px 20px;
+      max-width: 320px; min-width: 180px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      cursor: grab; user-select: none;
+      transition: box-shadow 0.2s ease;
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 14px; line-height: 1.6;
+      color: rgba(0,0,0,0.75);
+    }
+    .wb-node:hover { box-shadow: 0 4px 16px rgba(0,0,0,0.1); }
+    .wb-node.dragging { cursor: grabbing; box-shadow: 0 8px 24px rgba(0,0,0,0.15); z-index: 10; }
+    .wb-node .wb-node-title {
+      font-size: 12px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.08em;
+      color: rgba(0,0,0,0.4); margin-bottom: 8px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .wb-node .wb-node-dot {
+      width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+    }
+
+    /* Whiteboard sticky notes */
+    .wb-sticky {
+      position: absolute;
+      background: rgba(251, 191, 36, 0.1);
+      border: 1px solid rgba(251, 191, 36, 0.3);
+      border-radius: 8px; padding: 12px 16px;
+      min-width: 140px; cursor: grab; user-select: none;
+    }
+    .wb-sticky textarea {
+      background: transparent; border: none; outline: none;
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 14px; color: rgba(0,0,0,0.7);
+      width: 100%; resize: none; line-height: 1.5;
+    }
+
+    /* Whiteboard toolbar */
+    .wb-toolbar {
+      position: absolute; bottom: 20px; left: 50%;
+      transform: translateX(-50%);
+      display: flex; gap: 4px;
+      background: white;
+      border: 1px solid rgba(0,0,0,0.1);
+      border-radius: 10px; padding: 6px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    }
+    .wb-tool-btn {
+      width: 38px; height: 38px; border: none; border-radius: 6px;
+      background: transparent; color: rgba(0,0,0,0.5);
+      font-size: 16px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.15s ease;
+      font-family: 'IBM Plex Mono', monospace;
+    }
+    .wb-tool-btn:hover { background: rgba(0,0,0,0.06); color: rgba(0,0,0,0.9); }
+    .wb-tool-btn.active { background: rgba(99,102,241,0.1); color: #6366f1; }
+  </style>
+</head>
+<body>
+  <div id="glass-surface">
+    <!-- Frozen screenshot of the desktop -->
+    <img id="screenshot-bg" />
+    <div id="screenshot-overlay"></div>
+    <div id="glass-grid"></div>
+    <div id="pull-down-edge"></div>
+
+    <svg id="canvas-svg" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <filter id="glow">
+          <feGaussianBlur stdDeviation="3" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <g id="drawings-group"></g>
+    </svg>
+
+    <div id="annotations-layer"></div>
+
+    <!-- Whiteboard: replaces screenshot when user clicks a card -->
+    <div id="whiteboard">
+      <div class="wb-header">
+        <button class="wb-back" id="wb-back-btn">← Back</button>
+        <div class="wb-title" id="wb-title">Exploring...</div>
+      </div>
+      <div class="wb-canvas" id="wb-canvas">
+        <svg id="wb-svg" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="wb-glow">
+              <feGaussianBlur stdDeviation="2" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+          <g id="wb-connections"></g>
+        </svg>
+      </div>
+      <div class="wb-toolbar">
+        <button class="wb-tool-btn active" data-wbtool="select" title="Select">↖</button>
+        <button class="wb-tool-btn" data-wbtool="note" title="Add Note">◻</button>
+        <button class="wb-tool-btn" data-wbtool="expand" title="Ask Claude to expand">✦</button>
+      </div>
+    </div>
+
+    <div id="claude-panel">
+      <div class="panel-header">
+        <div class="panel-title">Hevrutah</div>
+        <div class="panel-subtitle">what do you see?</div>
+      </div>
+      <div class="panel-modes" id="panel-modes">
+        <button class="mode-btn" data-mode="code"><span class="mode-icon">{}</span><span class="mode-label">Code</span></button>
+        <button class="mode-btn" data-mode="constellation"><span class="mode-icon">✦</span><span class="mode-label">See</span></button>
+        <button class="mode-btn" data-mode="wander"><span class="mode-icon">☁</span><span class="mode-label">Ideas</span></button>
+        <button class="mode-btn" data-mode="seance"><span class="mode-icon">👁</span><span class="mode-label">Séance</span></button>
+        <button class="mode-btn" data-mode="clear"><span class="mode-icon">⌫</span><span class="mode-label">Clear</span></button>
+      </div>
+      <div class="panel-mode" id="panel-mode">
+        <span id="panel-mode-text">Ready</span>
+      </div>
+      <div class="panel-content" id="panel-content">
+        <div class="panel-empty" id="panel-empty">
+          <div class="empty-icon">✦</div>
+          <div class="empty-text">Snapshot captured.<br>Pick a mode to begin.</div>
+          <div class="empty-hint">⌘G to dismiss</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="toolbar">
+      <button class="tool-btn active" data-tool="select" title="Select">↖</button>
+      <button class="tool-btn" data-tool="sticky" title="Sticky Note">◻</button>
+      <button class="tool-btn" data-tool="circle" title="Circle">○</button>
+      <button class="tool-btn" data-tool="arrow" title="Arrow">→</button>
+    </div>
+
+    <div id="status-bar">
+      <div class="status-left">
+        <span class="status-indicator">
+          <span class="status-dot" id="status-dot"></span>
+          <span id="status-state">HEVRUTAH</span>
+        </span>
+      </div>
+      <div class="status-center"><span id="status-activity">Ready</span></div>
+      <div class="status-right">
+        <span class="shortcut-hint">⌘G dismiss</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      glassActive: false, currentTool: 'select',
+      annotations: [], wanderBubbles: [], presences: [],
+      isThinking: false, apiKey: '',
+      screenSize: { width: 1920, height: 1080 },
+      isDrawing: false, drawStart: null,
+      // The frozen screenshot — used for all AI calls
+      screenshotDataUrl: null,
+      screenshotBase64: null,
+    };
+
+    const glassSurface = document.getElementById('glass-surface');
+    const screenshotBg = document.getElementById('screenshot-bg');
+    const canvasSvg = document.getElementById('canvas-svg');
+    const drawingsGroup = document.getElementById('drawings-group');
+    const annotationsLayer = document.getElementById('annotations-layer');
+    const toolbar = document.getElementById('toolbar');
+    const statusActivity = document.getElementById('status-activity');
+    const panelContent = document.getElementById('panel-content');
+    const panelModeText = document.getElementById('panel-mode-text');
+
+    // Color palette
+    const CARD_COLORS = [
+      '#818cf8', '#fbbf24', '#34d399', '#f472b6', '#22d3ee',
+      '#a78bfa', '#fb7185', '#38bdf8', '#4ade80', '#f59e0b'
+    ];
+    let cardColorIndex = 0;
+    function nextCardColor() {
+      const c = CARD_COLORS[cardColorIndex % CARD_COLORS.length];
+      cardColorIndex++;
+      return c;
+    }
+
+    async function init() {
+      state.apiKey = await window.glass.getApiKey();
+      state.screenSize = await window.glass.getScreenSize();
+      if (!state.apiKey || state.apiKey === 'your-api-key-here') {
+        console.warn('No API key set!');
+      }
+
+      // Glass activate: receive screenshot, show it as background
+      window.glass.onGlassActivate(({ screenshot }) => {
+        state.glassActive = true;
+        state.screenshotDataUrl = screenshot;
+        if (screenshot) {
+          screenshotBg.src = screenshot;
+          // Extract base64 for API calls
+          state.screenshotBase64 = screenshot.replace(/^data:image\/\w+;base64,/, '');
+        }
+        glassSurface.classList.add('active');
+        console.log('Glass activated with snapshot');
+      });
+
+      // Glass deactivate: hide everything, clear state
+      window.glass.onGlassDeactivate(() => {
+        state.glassActive = false;
+        glassSurface.classList.remove('active');
+        closeWhiteboard();
+        console.log('Glass deactivated');
+      });
+
+      // Panel mode buttons
+      document.getElementById('panel-modes').addEventListener('click', (e) => {
+        const btn = e.target.closest('.mode-btn');
+        if (!btn) return;
+        const mode = btn.dataset.mode;
+        if (mode === 'clear') { clearAll(); return; }
+        if (mode === 'code') { runCoding(); return; }
+        if (mode === 'constellation') { runConstellation(); return; }
+        if (mode === 'wander') { runWander(); return; }
+        if (mode === 'seance') { runSeance(); return; }
+      });
+
+      // Drawing toolbar
+      toolbar.addEventListener('click', (e) => {
+        const btn = e.target.closest('.tool-btn');
+        if (!btn) return;
+        state.currentTool = btn.dataset.tool;
+        toolbar.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      });
+
+      canvasSvg.addEventListener('mousedown', onCanvasMouseDown);
+      canvasSvg.addEventListener('mousemove', onCanvasMouseMove);
+      canvasSvg.addEventListener('mouseup', onCanvasMouseUp);
+      canvasSvg.addEventListener('dblclick', onCanvasDoubleClick);
+    }
+
+    function setThinking(isThinking, message) {
+      state.isThinking = isThinking;
+      if (isThinking) {
+        panelModeText.innerHTML = `${message || 'Thinking...'} <span class="thinking-dots"><span></span><span></span><span></span></span>`;
+      } else {
+        panelModeText.textContent = message || 'Ready';
+      }
+      statusActivity.textContent = message || (isThinking ? 'Claude is thinking...' : 'Ready');
+    }
+
+    // Panel helpers
+    function clearPanel() {
+      panelContent.innerHTML = `
+        <div class="panel-empty" id="panel-empty">
+          <div class="empty-icon">✦</div>
+          <div class="empty-text">Snapshot captured.<br>Pick a mode to begin.</div>
+          <div class="empty-hint">⌘G to dismiss</div>
+        </div>`;
+      cardColorIndex = 0;
+    }
+    function hideEmptyState() {
+      const el = document.getElementById('panel-empty');
+      if (el) el.remove();
+    }
+    function addPanelDivider(text) {
+      hideEmptyState();
+      const d = document.createElement('div');
+      d.className = 'panel-divider';
+      d.textContent = text;
+      panelContent.appendChild(d);
+    }
+    function addPanelCard(opts) {
+      hideEmptyState();
+      const color = opts.glowColor || nextCardColor();
+      const card = document.createElement('div');
+      card.className = 'panel-card';
+      card.style.setProperty('--card-glow', color);
+      card.style.borderLeft = `3px solid ${color}`;
+      let h = '';
+      if (opts.header || opts.presenceName) {
+        h += '<div class="card-header">';
+        h += `<span class="card-color-dot" style="background:${color}"></span>`;
+        h += opts.presenceName || opts.header || '';
+        h += '</div>';
+      }
+      if (opts.fromTo) h += `<div class="card-from-to">${opts.fromTo}</div>`;
+      h += `<div class="card-text">${opts.text}</div>`;
+      if (opts.strength !== undefined) {
+        const pct = Math.round(opts.strength * 100);
+        h += `<div class="card-strength"><div class="strength-bar"><div class="strength-fill" style="width:${pct}%;background:${color}"></div></div> ${pct}%</div>`;
+      }
+      card.innerHTML = h;
+      card.style.animationDelay = `${(opts.delay||0)*0.15}s`;
+
+      if (opts.marker) {
+        card.addEventListener('mouseenter', () => {
+          card.classList.add('highlighted');
+          opts.marker.classList.add('illuminated');
+        });
+        card.addEventListener('mouseleave', () => {
+          card.classList.remove('highlighted');
+          opts.marker.classList.remove('illuminated');
+        });
+      }
+
+      // Click card → open whiteboard to explore this direction
+      card.addEventListener('click', () => {
+        const title = opts.header || opts.presenceName || 'Exploring';
+        const text = opts.text || '';
+        const color = opts.glowColor || '#6366f1';
+        openWhiteboard({ title, text, color });
+      });
+
+      panelContent.appendChild(card);
+      panelContent.scrollTop = panelContent.scrollHeight;
+      return card;
+    }
+
+    // Glass markers
+    const MARKER_SHAPES = ['dot', 'diamond', 'arrow', 'crosshair', 'corner'];
+    let markerShapeIndex = 0;
+    function createGlassMarker(x, y, color, shape) {
+      if (!shape) {
+        shape = MARKER_SHAPES[markerShapeIndex % MARKER_SHAPES.length];
+        markerShapeIndex++;
+      }
+      const marker = document.createElement('div');
+      marker.className = `glass-marker ${shape}`;
+      const offsetX = shape === 'corner' ? 0 : -6;
+      const offsetY = shape === 'arrow' ? -14 : -6;
+      marker.style.left = `${x + offsetX}px`;
+      marker.style.top = `${y + offsetY}px`;
+      marker.style.setProperty('--marker-color', color);
+      annotationsLayer.appendChild(marker);
+      return marker;
+    }
+
+    // Drawing tools
+    function onCanvasMouseDown(e) {
+      if (state.currentTool === 'select') return;
+      state.isDrawing = true;
+      state.drawStart = { x: e.clientX, y: e.clientY };
+      if (state.currentTool === 'circle') {
+        const c = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+        c.setAttribute('cx', e.clientX); c.setAttribute('cy', e.clientY);
+        c.setAttribute('rx', 0); c.setAttribute('ry', 0);
+        c.setAttribute('fill', 'none');
+        c.setAttribute('stroke', 'rgba(251,191,36,0.5)');
+        c.setAttribute('stroke-width', '2');
+        c.setAttribute('filter', 'url(#glow)');
+        c.id = 'drawing-temp';
+        drawingsGroup.appendChild(c);
+      }
+      if (state.currentTool === 'arrow') {
+        const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        l.setAttribute('x1', e.clientX); l.setAttribute('y1', e.clientY);
+        l.setAttribute('x2', e.clientX); l.setAttribute('y2', e.clientY);
+        l.setAttribute('stroke', 'rgba(251,191,36,0.5)');
+        l.setAttribute('stroke-width', '2');
+        l.setAttribute('marker-end', 'url(#arrowhead)');
+        l.setAttribute('filter', 'url(#glow)');
+        l.id = 'drawing-temp';
+        drawingsGroup.appendChild(l);
+        if (!document.getElementById('arrowhead')) {
+          const m = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
+          m.setAttribute('id', 'arrowhead');
+          m.setAttribute('markerWidth', '10'); m.setAttribute('markerHeight', '7');
+          m.setAttribute('refX', '9'); m.setAttribute('refY', '3.5');
+          m.setAttribute('orient', 'auto');
+          const p = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+          p.setAttribute('points', '0 0, 10 3.5, 0 7');
+          p.setAttribute('fill', 'rgba(251,191,36,0.5)');
+          m.appendChild(p);
+          canvasSvg.querySelector('defs').appendChild(m);
+        }
+      }
+    }
+    function onCanvasMouseMove(e) {
+      if (!state.isDrawing) return;
+      const t = document.getElementById('drawing-temp');
+      if (!t) return;
+      if (state.currentTool === 'circle') {
+        t.setAttribute('rx', Math.abs(e.clientX - state.drawStart.x));
+        t.setAttribute('ry', Math.abs(e.clientY - state.drawStart.y));
+      }
+      if (state.currentTool === 'arrow') {
+        t.setAttribute('x2', e.clientX); t.setAttribute('y2', e.clientY);
+      }
+    }
+    function onCanvasMouseUp() {
+      if (!state.isDrawing) return;
+      state.isDrawing = false;
+      const t = document.getElementById('drawing-temp');
+      if (t) t.removeAttribute('id');
+    }
+    function onCanvasDoubleClick(e) {
+      if (state.currentTool === 'sticky' || state.currentTool === 'select') {
+        createStickyNote(e.clientX, e.clientY);
+      }
+    }
+    function createStickyNote(x, y) {
+      const note = document.createElement('div');
+      note.className = 'sticky-note user';
+      note.style.left = `${x}px`; note.style.top = `${y}px`;
+      note.style.pointerEvents = 'auto';
+      note.innerHTML = `<div class="note-header">● You</div>`;
+      const ta = document.createElement('textarea');
+      ta.rows = 2; ta.placeholder = 'your thought...';
+      ta.style.pointerEvents = 'auto';
+      note.appendChild(ta);
+      setTimeout(() => ta.focus(), 50);
+      let isDragging = false, dragOff = { x: 0, y: 0 };
+      note.addEventListener('mousedown', (e) => {
+        if (e.target.tagName === 'TEXTAREA') return;
+        isDragging = true;
+        dragOff.x = e.clientX - note.offsetLeft;
+        dragOff.y = e.clientY - note.offsetTop;
+      });
+      document.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        note.style.left = `${e.clientX - dragOff.x}px`;
+        note.style.top = `${e.clientY - dragOff.y}px`;
+      });
+      document.addEventListener('mouseup', () => { isDragging = false; });
+      annotationsLayer.appendChild(note);
+      state.annotations.push(note);
+    }
+
+    // Image compression — compress stored screenshot for API
+    function compressScreenshot(base64Data, maxWidth = 1280) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const ratio = Math.min(maxWidth / img.width, 1);
+          canvas.width = img.width * ratio;
+          canvas.height = img.height * ratio;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.7);
+          const b64 = compressed.replace(/^data:image\/\w+;base64,/, '');
+          console.log(`Compressed: ${base64Data.length} -> ${b64.length}`);
+          resolve(b64);
+        };
+        img.src = `data:image/png;base64,${base64Data}`;
+      });
+    }
+
+    // Claude API — uses the STORED snapshot, no re-capture needed
+    async function callClaude(systemPrompt, userPrompt) {
+      if (!state.apiKey || state.apiKey === 'your-api-key-here') {
+        addPanelCard({ header: 'Error', text: 'No API key. Set ANTHROPIC_API_KEY in .env' });
+        return null;
+      }
+      if (!state.screenshotBase64) {
+        addPanelCard({ header: 'Error', text: 'No screenshot available. Press ⌘G to capture.' });
+        return null;
+      }
+      setThinking(true);
+
+      // Compress the stored snapshot
+      const compressed = await compressScreenshot(state.screenshotBase64);
+      const userContent = [
+        { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${compressed}` } },
+        { type: 'text', text: userPrompt }
+      ];
+
+      const isOpenRouter = state.apiKey.startsWith('sk-or-');
+      let apiUrl, headers, body;
+
+      if (isOpenRouter) {
+        apiUrl = 'https://openrouter.ai/api/v1/chat/completions';
+        headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${state.apiKey}` };
+        body = JSON.stringify({
+          model: 'anthropic/claude-sonnet-4-5',
+          max_tokens: 2048,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userContent }
+          ]
+        });
+      } else {
+        apiUrl = 'https://api.anthropic.com/v1/messages';
+        headers = {
+          'Content-Type': 'application/json',
+          'x-api-key': state.apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        };
+        const ac = userContent.map(item => {
+          if (item.type === 'image_url') {
+            return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: item.image_url.url.replace(/^data:image\/\w+;base64,/, '') } };
+          }
+          return item;
+        });
+        body = JSON.stringify({
+          model: 'claude-sonnet-4-5-20250514',
+          max_tokens: 2048,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: ac }]
+        });
+      }
+
+      console.log(`Calling ${isOpenRouter ? 'OpenRouter' : 'Anthropic'} API...`);
+      try {
+        const response = await fetch(apiUrl, { method: 'POST', headers, body });
+        const data = await response.json();
+        console.log('API status:', response.status);
+        if (!response.ok) {
+          console.error('API error:', JSON.stringify(data));
+          setThinking(false, `Error ${response.status}`);
+          addPanelCard({ header: `API Error ${response.status}`, text: data.error?.message || JSON.stringify(data).slice(0, 200) });
+          return null;
+        }
+        setThinking(false, 'Ready');
+        let text = isOpenRouter ? (data.choices?.[0]?.message?.content || '') : (data.content?.[0]?.text || '');
+        console.log('Response (first 200):', text.substring(0, 200));
+        if (!text) return null;
+        try {
+          const jsonMatch = text.match(/\{[\s\S]*\}/);
+          if (jsonMatch) return JSON.parse(jsonMatch[0]);
+        } catch (e) { console.log('Not JSON'); }
+        return text;
+      } catch (err) {
+        console.error('API failed:', err);
+        setThinking(false, 'Connection error');
+        addPanelCard({ header: 'Connection Error', text: err.message });
+        return null;
+      }
+    }
+
+    const GLASS_SYSTEM_PROMPT = `You are Hevrutah — an AI assistant that can see the user's entire desktop. You help them think, build, and make progress on whatever they're working on.
+
+YOUR APPROACH:
+- Look at everything on screen and understand what the user is doing
+- Offer genuinely useful observations, suggestions, and directions
+- Be specific — reference exact things you see (file names, text, images, apps)
+- Be practical — every suggestion should be something the user can act on
+- Be concise — 2-3 clear sentences per point, no fluff
+
+RULES:
+- Always be helpful. If you see something the user could improve, say so clearly.
+- Reference specific things on screen — don't be vague or generic
+- Each observation should offer a different angle or direction
+- Don't repeat what's obvious. Add value the user wouldn't see on their own.
+
+Always return valid JSON. No markdown code blocks.`;
+
+    // Constellation
+    async function runConstellation() {
+      setThinking(true, 'Seeing connections...');
+      clearGlassMarkers();
+      const result = await callClaude(GLASS_SYSTEM_PROMPT,
+        `Look at everything on screen. Find meaningful connections between the different things the user has open. Focus on connections that could help the user — shared themes, complementary ideas, or things that could work together.
+
+Return JSON (no markdown):
+{
+  "observations": [
+    {
+      "connection_text": "2-3 sentence explanation of how these things connect and why it matters",
+      "from_description": "First element",
+      "from_region": { "x_pct": 0.0, "y_pct": 0.0 },
+      "to_description": "Second element",
+      "to_region": { "x_pct": 0.0, "y_pct": 0.0 },
+      "strength": 0.8
+    }
+  ]
+}
+x_pct/y_pct = 0.0-1.0 screen percentages. Generate EXACTLY 4 connections. Be specific and helpful.`);
+
+      if (!result || !result.observations) { setThinking(false, 'No connections'); return; }
+
+      const sw = state.screenSize.width, sh = state.screenSize.height;
+      const pw = sw * 0.75;
+      addPanelDivider('Constellation');
+
+      result.observations.forEach((obs, i) => {
+        const color = nextCardColor();
+        const fx = Math.min(obs.from_region.x_pct * sw, pw - 20);
+        const fy = obs.from_region.y_pct * sh;
+        const tx = Math.min(obs.to_region.x_pct * sw, pw - 20);
+        const ty = obs.to_region.y_pct * sh;
+
+        const markerFrom = createGlassMarker(fx, fy, color);
+        const markerTo = createGlassMarker(tx, ty, color);
+
+        const card = addPanelCard({
+          header: `Connection ${i+1}`,
+          fromTo: `${obs.from_description} → ${obs.to_description}`,
+          text: obs.connection_text, strength: obs.strength, delay: i,
+          glowColor: color, marker: markerFrom
+        });
+        card.addEventListener('mouseenter', () => markerTo.classList.add('illuminated'));
+        card.addEventListener('mouseleave', () => markerTo.classList.remove('illuminated'));
+      });
+
+      setThinking(false, `${result.observations.length} connections`);
+    }
+
+    function clearGlassMarkers() {
+      annotationsLayer.querySelectorAll('.glass-marker').forEach(e => e.remove());
+      markerShapeIndex = 0;
+    }
+
+    // Wander
+    async function runWander() {
+      setThinking(true, 'Exploring ideas...');
+      clearGlassMarkers();
+      addPanelDivider('Ideas');
+      const result = await callClaude(
+        GLASS_SYSTEM_PROMPT,
+        `Look at everything on the user's screen. Generate 4 distinct, helpful ideas or observations based on what you see. Each should offer a different direction the user could explore — a new angle, a useful connection, a question worth asking, or a practical suggestion.
+
+Return JSON (no markdown):
+{
+  "bubbles": [
+    {
+      "title": "Short title (3-6 words)",
+      "text": "2-3 sentence helpful observation or suggestion. Be specific about what you see on screen.",
+      "region": { "x_pct": 0.5, "y_pct": 0.5 }
+    }
+  ]
+}
+Generate EXACTLY 4 ideas. Place each near the relevant content on screen.`);
+
+      if (!result || !result.bubbles) { setThinking(false, 'No ideas'); return; }
+      const sw = state.screenSize.width, sh = state.screenSize.height;
+      const pw = sw * 0.75;
+      result.bubbles.forEach((b, i) => {
+        const color = nextCardColor();
+        const x = Math.min((b.region?.x_pct || (0.15 + Math.random() * 0.5)) * sw, pw - 20);
+        const y = (b.region?.y_pct || (0.2 + Math.random() * 0.6)) * sh;
+        const marker = createGlassMarker(x, y, color);
+        addPanelCard({ header: b.title || 'idea', text: b.text, delay: i,
+          glowColor: color, marker });
+      });
+      setThinking(false, `${result.bubbles.length} ideas`);
+    }
+
+    // Seance
+    async function runSeance() {
+      setThinking(true, 'Presences emerging...');
+      const result = await callClaude(GLASS_SYSTEM_PROMPT,
+        `Generate 4 distinct perspectives on what the user is working on. Each perspective should come from a different mindset and offer a genuinely useful insight or challenge.
+
+Return JSON (no markdown):
+{
+  "presences": [
+    {
+      "name": "Descriptive label (e.g. The Pragmatist, The User, The Critic)",
+      "color": "amber or cyan or violet or emerald or rose",
+      "provocation": "2-3 sentence specific, helpful insight from this perspective. Reference things visible on screen.",
+      "source_region": { "x_pct": 0.3, "y_pct": 0.4 }
+    }
+  ]
+}
+Generate EXACTLY 4 presences. They should offer different angles — one might challenge, one might build on, one might question assumptions, one might see opportunities. Be specific to what's on screen.`);
+
+      if (!result || !result.presences) { setThinking(false, 'No presences'); return; }
+
+      clearGlassMarkers();
+      addPanelDivider('Séance');
+
+      const sw = state.screenSize.width, sh = state.screenSize.height, pw = sw * 0.75;
+      const glows = { amber:'#fbbf24', cyan:'#22d3ee', violet:'#a78bfa', emerald:'#34d399', rose:'#fb7185' };
+
+      result.presences.forEach((p, i) => {
+        const x = Math.min((p.source_region?.x_pct || (0.2+i*0.25)) * sw, pw-40);
+        const y = (p.source_region?.y_pct || 0.4) * sh;
+        const glow = glows[p.color] || glows.violet;
+
+        const marker = createGlassMarker(x, y, glow);
+        addPanelCard({
+          presenceName: p.name, text: p.provocation, delay: i,
+          glowColor: glow, marker
+        });
+      });
+      setThinking(false, `${result.presences.length} presences`);
+    }
+
+    // Coding mode
+    const CODE_SYSTEM_PROMPT = `You are a senior software engineer looking at a developer's screen. Your job is to be genuinely helpful.
+
+STEP 1: Figure out what the developer is doing. Identify:
+- The programming language(s) visible
+- The framework/library in use
+- What they're currently working on (building a feature, debugging, refactoring, etc.)
+- What file(s) are open and what they contain
+
+STEP 2: Choose 4 different directions to help. Each direction should be distinct and actionable:
+- One about the immediate code (a bug, improvement, or next step)
+- One architectural (better patterns, structure, or approach)
+- One practical (tooling, testing, performance, or a gotcha to watch out for)
+- One about what to do next (the logical next step in their workflow)
+
+BE SPECIFIC. Reference exact code, variable names, function names you see on screen. Don't be vague. Don't be poetic. Be the coworker who glances at your screen and says something actually useful.
+
+Return JSON (no markdown code blocks):
+{
+  "context": "1 sentence: what the developer is working on",
+  "directions": [
+    {
+      "title": "Short title (3-6 words)",
+      "advice": "2-3 sentences of specific, actionable advice. Reference exact code visible on screen.",
+      "region": { "x_pct": 0.3, "y_pct": 0.4 },
+      "type": "immediate|architectural|practical"
+    }
+  ]
+}
+
+IMPORTANT: x_pct/y_pct should point to the relevant code on screen (0.0-1.0 percentages).
+Give EXACTLY 4 directions. Be direct. Be helpful. No fluff.`;
+
+    async function runCoding() {
+      setThinking(true, 'Analyzing your code...');
+      clearGlassMarkers();
+      const result = await callClaude(CODE_SYSTEM_PROMPT,
+        `Look at the developer's screen. Figure out what they're working on, then give 4 specific, actionable directions to help. Each direction should point to a specific region of code on screen. Be a helpful senior engineer.`);
+
+      if (!result || !result.directions) { setThinking(false, 'No suggestions'); return; }
+
+      const sw = state.screenSize.width, sh = state.screenSize.height;
+      const pw = sw * 0.75;
+      addPanelDivider('Code Help');
+
+      if (result.context) {
+        addPanelCard({
+          header: 'What you\'re doing',
+          text: result.context,
+          glowColor: '#64748b'
+        });
+      }
+
+      const typeIcons = { immediate: '→', architectural: '△', practical: '⚙' };
+      const typeColors = { immediate: '#22d3ee', architectural: '#a78bfa', practical: '#fbbf24' };
+
+      result.directions.forEach((dir, i) => {
+        const color = typeColors[dir.type] || nextCardColor();
+        const x = Math.min((dir.region?.x_pct || 0.3) * sw, pw - 20);
+        const y = (dir.region?.y_pct || (0.3 + i * 0.2)) * sh;
+
+        const marker = createGlassMarker(x, y, color);
+
+        addPanelCard({
+          header: `${typeIcons[dir.type] || '•'} ${dir.title}`,
+          text: dir.advice, delay: i,
+          glowColor: color, marker
+        });
+      });
+      setThinking(false, `${result.directions.length} suggestions`);
+    }
+
+    // ===== WHITEBOARD MODE =====
+    const whiteboard = document.getElementById('whiteboard');
+    const wbCanvas = document.getElementById('wb-canvas');
+    const wbTitle = document.getElementById('wb-title');
+    const wbSvg = document.getElementById('wb-svg');
+    const wbConnections = document.getElementById('wb-connections');
+    let wbCurrentTool = 'select';
+    let wbNodes = [];
+
+    function openWhiteboard(cardData) {
+      // Hide screenshot layer, show whiteboard
+      screenshotBg.style.display = 'none';
+      document.getElementById('screenshot-overlay').style.display = 'none';
+      document.getElementById('glass-grid').style.display = 'none';
+      canvasSvg.style.display = 'none';
+      annotationsLayer.style.display = 'none';
+      document.getElementById('toolbar').style.display = 'none';
+      whiteboard.classList.add('active');
+
+      // Set title from card
+      wbTitle.textContent = cardData.title || 'Exploring...';
+
+      // Clear old whiteboard content
+      wbCanvas.querySelectorAll('.wb-node, .wb-sticky').forEach(n => n.remove());
+      wbConnections.innerHTML = '';
+      wbNodes = [];
+
+      // Place the seed card in the center
+      const centerX = wbCanvas.clientWidth / 2 - 160;
+      const centerY = wbCanvas.clientHeight / 2 - 60;
+      createWbNode(centerX, centerY, {
+        title: cardData.title || 'Starting point',
+        text: cardData.text,
+        color: cardData.color || '#6366f1',
+      });
+    }
+
+    function closeWhiteboard() {
+      whiteboard.classList.remove('active');
+      screenshotBg.style.display = '';
+      document.getElementById('screenshot-overlay').style.display = '';
+      document.getElementById('glass-grid').style.display = '';
+      canvasSvg.style.display = '';
+      annotationsLayer.style.display = '';
+      document.getElementById('toolbar').style.display = '';
+    }
+
+    document.getElementById('wb-back-btn').addEventListener('click', closeWhiteboard);
+
+    // Whiteboard tools
+    document.querySelector('.wb-toolbar').addEventListener('click', (e) => {
+      const btn = e.target.closest('.wb-tool-btn');
+      if (!btn) return;
+      wbCurrentTool = btn.dataset.wbtool;
+      document.querySelectorAll('.wb-tool-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+
+      if (wbCurrentTool === 'expand') {
+        expandWhiteboard();
+        // Reset to select after triggering
+        wbCurrentTool = 'select';
+        document.querySelector('.wb-tool-btn[data-wbtool="select"]').classList.add('active');
+        btn.classList.remove('active');
+      }
+    });
+
+    // Double-click on whiteboard canvas to add sticky note
+    wbCanvas.addEventListener('dblclick', (e) => {
+      if (e.target.closest('.wb-node') || e.target.closest('.wb-sticky')) return;
+      const rect = wbCanvas.getBoundingClientRect();
+      createWbSticky(e.clientX - rect.left - 70, e.clientY - rect.top - 30);
+    });
+
+    function createWbNode(x, y, data) {
+      const node = document.createElement('div');
+      node.className = 'wb-node';
+      node.style.left = `${x}px`;
+      node.style.top = `${y}px`;
+      node.innerHTML = `
+        <div class="wb-node-title">
+          <span class="wb-node-dot" style="background:${data.color}"></span>
+          ${data.title}
+        </div>
+        <div>${data.text}</div>
+      `;
+      node.dataset.nodeId = wbNodes.length;
+      wbCanvas.appendChild(node);
+      makeDraggable(node);
+      wbNodes.push({ el: node, x, y, data });
+      return node;
+    }
+
+    function createWbSticky(x, y) {
+      const sticky = document.createElement('div');
+      sticky.className = 'wb-sticky';
+      sticky.style.left = `${x}px`;
+      sticky.style.top = `${y}px`;
+      const ta = document.createElement('textarea');
+      ta.rows = 3; ta.placeholder = 'your thought...';
+      ta.style.pointerEvents = 'auto';
+      sticky.appendChild(ta);
+      wbCanvas.appendChild(sticky);
+      makeDraggable(sticky);
+      setTimeout(() => ta.focus(), 50);
+    }
+
+    function makeDraggable(el) {
+      let isDragging = false, dragOff = { x: 0, y: 0 };
+      el.addEventListener('mousedown', (e) => {
+        if (e.target.tagName === 'TEXTAREA') return;
+        isDragging = true;
+        el.classList.add('dragging');
+        const rect = wbCanvas.getBoundingClientRect();
+        dragOff.x = e.clientX - el.offsetLeft;
+        dragOff.y = e.clientY - el.offsetTop;
+        e.preventDefault();
+      });
+      document.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        el.style.left = `${e.clientX - dragOff.x}px`;
+        el.style.top = `${e.clientY - dragOff.y}px`;
+      });
+      document.addEventListener('mouseup', () => {
+        if (isDragging) {
+          isDragging = false;
+          el.classList.remove('dragging');
+        }
+      });
+    }
+
+    // Expand: ask Claude to build on all the ideas on the whiteboard
+    async function expandWhiteboard() {
+      if (wbNodes.length === 0) return;
+
+      setThinking(true, 'Expanding ideas...');
+
+      const existingIdeas = wbNodes.map(n => n.data.text).join('\n---\n');
+      const stickyTexts = Array.from(wbCanvas.querySelectorAll('.wb-sticky textarea'))
+        .map(ta => ta.value).filter(v => v.trim()).join('\n');
+
+      let prompt = `The user is exploring ideas on a whiteboard. Here are their current nodes:\n\n${existingIdeas}`;
+      if (stickyTexts) prompt += `\n\nUser's own notes:\n${stickyTexts}`;
+      prompt += `\n\nGenerate 3 new ideas that build on, challenge, or extend the existing ones. Each should push the thinking in a different direction.
+
+Return JSON (no markdown):
+{
+  "expansions": [
+    {
+      "title": "Short title (3-6 words)",
+      "text": "2-3 sentence specific idea that builds on the existing content.",
+      "connects_to": 0
+    }
+  ]
+}
+connects_to = index of the existing node this relates to most (0-based). Generate EXACTLY 3 expansions.`;
+
+      const result = await callClaude(GLASS_SYSTEM_PROMPT, prompt);
+      if (!result || !result.expansions) { setThinking(false, 'No expansions'); return; }
+
+      const canvasW = wbCanvas.clientWidth;
+      const canvasH = wbCanvas.clientHeight;
+
+      result.expansions.forEach((exp, i) => {
+        const color = nextCardColor();
+        // Position around existing nodes
+        const angle = (i / result.expansions.length) * Math.PI * 2 - Math.PI / 2;
+        const radius = 250;
+        const cx = canvasW / 2 + Math.cos(angle) * radius - 140;
+        const cy = canvasH / 2 + Math.sin(angle) * radius - 40;
+
+        const newNode = createWbNode(cx, cy, {
+          title: exp.title,
+          text: exp.text,
+          color,
+        });
+
+        // Draw connection line to parent node
+        const parentIdx = Math.min(exp.connects_to || 0, wbNodes.length - 2);
+        if (parentIdx >= 0 && wbNodes[parentIdx]) {
+          const parent = wbNodes[parentIdx];
+          const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          line.setAttribute('x1', parent.el.offsetLeft + parent.el.offsetWidth / 2);
+          line.setAttribute('y1', parent.el.offsetTop + parent.el.offsetHeight / 2);
+          line.setAttribute('x2', cx + 140);
+          line.setAttribute('y2', cy + 40);
+          line.setAttribute('stroke', color);
+          line.setAttribute('stroke-width', '1.5');
+          line.setAttribute('stroke-dasharray', '6,4');
+          line.setAttribute('opacity', '0.4');
+          wbConnections.appendChild(line);
+        }
+      });
+
+      setThinking(false, `${result.expansions.length} new ideas`);
+    }
+
+    // Clear
+    function clearAll() {
+      closeWhiteboard();
+      drawingsGroup.innerHTML = '';
+      annotationsLayer.innerHTML = '';
+      clearPanel();
+      state.annotations = [];
+      state.wanderBubbles = []; state.presences = [];
+      setThinking(false, 'Cleared');
+    }
+
+    init();
+  </script>
+</body>
+</html>
