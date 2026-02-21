@@ -25,9 +25,13 @@ interface GlassProps {
   currentTool: DrawTool
 }
 
+const SIZES = ['s', 'm', 'l', 'xl'] as const
+const SIZE_LABELS: Record<string, string> = { s: 'S', m: 'M', l: 'L', xl: 'XL' }
+
 export default function Glass({ mode, currentTool }: GlassProps) {
   const [editor, setEditor] = useState<Editor | null>(null)
   const [colorIndex, setColorIndex] = useState(0)
+  const [sizeIndex, setSizeIndex] = useState(2) // default 'l'
   const containerRef = useRef<HTMLDivElement>(null)
 
   useGestureCapture(editor, mode)
@@ -47,7 +51,7 @@ export default function Glass({ mode, currentTool }: GlassProps) {
     setEditor(ed)
     ed.updateInstanceState({ isDebugMode: false })
     ed.setStyleForNextShapes(DefaultColorStyle, 'yellow')
-    ed.setStyleForNextShapes(DefaultSizeStyle, 'xl')
+    ed.setStyleForNextShapes(DefaultSizeStyle, 'l')
     // Disable pan/zoom but keep shapes interactive
     ed.setCameraOptions({
       isLocked: false,
@@ -78,15 +82,26 @@ export default function Glass({ mode, currentTool }: GlassProps) {
     }
   }, [mode, editor])
 
-  // C key cycles color, Shift+1..6 picks directly — no conflict with tldraw shortcuts
+  // C = cycle color, S = cycle size, Shift+1..6 = direct color pick
   useEffect(() => {
     if (mode !== 'draw' || !editor) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+
+      if (e.key.toLowerCase() === 'c' && !e.shiftKey) {
         e.preventDefault()
         const next = (colorIndex + 1) % BRIGHT_COLORS.length
         applyColor(next)
+        return
+      }
+
+      if (e.key.toLowerCase() === 's' && !e.shiftKey) {
+        e.preventDefault()
+        const next = (sizeIndex + 1) % SIZES.length
+        setSizeIndex(next)
+        editor.setStyleForNextShapes(DefaultSizeStyle, SIZES[next])
+        editor.setStyleForSelectedShapes(DefaultSizeStyle, SIZES[next])
         return
       }
 
@@ -101,7 +116,7 @@ export default function Glass({ mode, currentTool }: GlassProps) {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [mode, editor, colorIndex, applyColor])
+  }, [mode, editor, colorIndex, sizeIndex, applyColor])
 
   const isDrawMode = mode === 'draw'
 
@@ -126,11 +141,41 @@ export default function Glass({ mode, currentTool }: GlassProps) {
       />
 
       {isDrawMode && (
-        <ColorPicker
-          colors={BRIGHT_COLORS}
-          activeIndex={colorIndex}
-          onSelect={applyColor}
-        />
+        <>
+          <ColorPicker
+            colors={BRIGHT_COLORS}
+            activeIndex={colorIndex}
+            onSelect={applyColor}
+          />
+          {/* Size indicator */}
+          <div style={{
+            position: 'fixed',
+            bottom: 14,
+            right: 60,
+            zIndex: 99999,
+            pointerEvents: 'auto',
+            padding: '4px 10px',
+            borderRadius: 12,
+            background: 'rgba(0,0,0,0.5)',
+            backdropFilter: 'blur(8px)',
+            color: 'rgba(255,255,255,0.7)',
+            fontSize: 11,
+            fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+            fontWeight: 500,
+            cursor: 'pointer',
+            userSelect: 'none',
+          }}
+          onClick={() => {
+            const next = (sizeIndex + 1) % SIZES.length
+            setSizeIndex(next)
+            editor?.setStyleForNextShapes(DefaultSizeStyle, SIZES[next])
+            editor?.setStyleForSelectedShapes(DefaultSizeStyle, SIZES[next])
+          }}
+          title="Click or press S to cycle size"
+          >
+            Size: {SIZE_LABELS[SIZES[sizeIndex]]}
+          </div>
+        </>
       )}
     </div>
   )

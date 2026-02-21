@@ -18,6 +18,10 @@ const api: HavrutaAPI = {
     ipcRenderer.send('capture-gesture', capture)
   },
 
+  dismissAnnotation: (id: string) => {
+    ipcRenderer.send('dismiss-annotation', id)
+  },
+
   onModeChange: (callback: (event: ModeChangeEvent) => void) => {
     ipcRenderer.on('mode-change', (_event, data: ModeChangeEvent) => callback(data))
   },

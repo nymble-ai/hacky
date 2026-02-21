@@ -1,5 +1,5 @@
-// Hook: listens to tldraw store events for new shape creation,
-// debounces, computes bounding box, and triggers the capture pipeline
+// Hook: listens to tldraw store events for shape creation, moves, and resizes.
+// Tracks shapes to dedup and detect modifications vs new gestures.
 
 import { useCallback, useRef, useEffect } from 'react'
 import { Editor } from 'tldraw'
@@ -7,20 +7,35 @@ import type { TLShapeId } from '@tldraw/editor'
 import { TIMING } from '../../shared/constants'
 import type { GlassMode, BoundingBox } from '../../shared/types'
 
+let gestureCounter = 0
+function newGestureGroupId(): string {
+  return `gesture-${++gestureCounter}-${Date.now()}`
+}
+
 export function useGestureCapture(editor: Editor | null, mode: GlassMode) {
-  const pendingShapes = useRef<Set<TLShapeId>>(new Set())
+  const pendingNewShapes = useRef<Set<TLShapeId>>(new Set())
+  const pendingMovedShapes = useRef<Set<TLShapeId>>(new Set())
+  const processedShapes = useRef<Set<TLShapeId>>(new Set())
+  const shapeBounds = useRef<Map<TLShapeId, string>>(new Map()) // id -> "x,y,w,h" for change detection
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastCaptureKey = useRef<string>('') // dedup: prevent identical captures within short window
+  const lastCaptureTime = useRef<number>(0)
 
   const processGesture = useCallback(() => {
-    if (!editor || pendingShapes.current.size === 0) return
+    if (!editor) return
 
-    const shapeIds = Array.from(pendingShapes.current)
-    pendingShapes.current.clear()
+    const newIds = Array.from(pendingNewShapes.current)
+    const movedIds = Array.from(pendingMovedShapes.current)
+    pendingNewShapes.current.clear()
+    pendingMovedShapes.current.clear()
 
-    // Compute combined bounding box of all new shapes
+    // Combine all shape IDs that need processing
+    const allIds = [...new Set([...newIds, ...movedIds])]
+    if (allIds.length === 0) return
+
+    // Compute bounding box
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
-
-    for (const id of shapeIds) {
+    for (const id of allIds) {
       const bounds = editor.getShapePageBounds(id)
       if (!bounds) continue
       minX = Math.min(minX, bounds.x)
@@ -28,7 +43,6 @@ export function useGestureCapture(editor: Editor | null, mode: GlassMode) {
       maxX = Math.max(maxX, bounds.x + bounds.w)
       maxY = Math.max(maxY, bounds.y + bounds.h)
     }
-
     if (minX === Infinity) return
 
     const bbox: BoundingBox = {
@@ -38,14 +52,33 @@ export function useGestureCapture(editor: Editor | null, mode: GlassMode) {
       height: maxY - minY,
     }
 
-    // Export the gesture region as SVG -> convert to PNG via canvas
-    exportGestureAsPng(editor, shapeIds, bbox).then((gesturePng) => {
+    // Dedup: skip if same shapes captured within last 2 seconds
+    const captureKey = allIds.sort().join(',')
+    const now = Date.now()
+    if (captureKey === lastCaptureKey.current && now - lastCaptureTime.current < 2000) {
+      return
+    }
+    lastCaptureKey.current = captureKey
+    lastCaptureTime.current = now
+
+    const gestureGroupId = newGestureGroupId()
+
+    for (const id of allIds) {
+      processedShapes.current.add(id)
+      const bounds = editor.getShapePageBounds(id)
+      if (bounds) {
+        shapeBounds.current.set(id, `${bounds.x},${bounds.y},${bounds.w},${bounds.h}`)
+      }
+    }
+
+    exportGestureAsPng(editor, allIds, bbox).then((gesturePng) => {
       if (!gesturePng) return
 
       window.api.captureGesture({
         bbox,
         gesturePng,
-        shapeIds: shapeIds.map(String),
+        shapeIds: allIds.map(String),
+        gestureGroupId,
       })
     })
   }, [editor])
@@ -56,15 +89,34 @@ export function useGestureCapture(editor: Editor | null, mode: GlassMode) {
     const cleanup = editor.store.listen(
       (entry) => {
         const { changes } = entry
-        const added = Object.values(changes.added)
 
-        for (const record of added) {
+        // New shapes
+        for (const record of Object.values(changes.added)) {
           if (record.typeName === 'shape') {
-            pendingShapes.current.add(record.id as TLShapeId)
+            const id = record.id as TLShapeId
+            if (!processedShapes.current.has(id)) {
+              pendingNewShapes.current.add(id)
+            }
           }
         }
 
-        if (pendingShapes.current.size > 0) {
+        // Updated shapes — detect moves and resizes
+        for (const [_from, to] of Object.values(changes.updated)) {
+          if (to.typeName === 'shape' && processedShapes.current.has(to.id as TLShapeId)) {
+            const id = to.id as TLShapeId
+            const bounds = editor.getShapePageBounds(id)
+            if (bounds) {
+              const newKey = `${bounds.x},${bounds.y},${bounds.w},${bounds.h}`
+              const oldKey = shapeBounds.current.get(id)
+              if (oldKey && oldKey !== newKey) {
+                pendingMovedShapes.current.add(id)
+              }
+            }
+          }
+        }
+
+        const hasPending = pendingNewShapes.current.size > 0 || pendingMovedShapes.current.size > 0
+        if (hasPending) {
           if (debounceTimer.current) clearTimeout(debounceTimer.current)
           debounceTimer.current = setTimeout(processGesture, TIMING.gestureDebounceMs)
         }
@@ -75,7 +127,8 @@ export function useGestureCapture(editor: Editor | null, mode: GlassMode) {
     return () => {
       cleanup()
       if (debounceTimer.current) clearTimeout(debounceTimer.current)
-      pendingShapes.current.clear()
+      pendingNewShapes.current.clear()
+      pendingMovedShapes.current.clear()
     }
   }, [editor, mode, processGesture])
 }
@@ -93,7 +146,6 @@ async function exportGestureAsPng(
 
     if (!svgResult) return null
 
-    // Convert SVG to PNG via offscreen canvas
     const img = new Image()
     const svgBlob = new Blob([svgResult.svg], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(svgBlob)
@@ -105,13 +157,10 @@ async function exportGestureAsPng(
         canvas.height = svgResult.height
         const ctx = canvas.getContext('2d')
         if (!ctx) { resolve(null); return }
-
         ctx.drawImage(img, 0, 0)
         URL.revokeObjectURL(url)
-
         const dataUrl = canvas.toDataURL('image/png')
-        const base64 = dataUrl.replace(/^data:image\/png;base64,/, '')
-        resolve(base64)
+        resolve(dataUrl.replace(/^data:image\/png;base64,/, ''))
       }
       img.onerror = () => {
         URL.revokeObjectURL(url)

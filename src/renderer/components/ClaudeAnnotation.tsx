@@ -1,7 +1,7 @@
-// Renders Claude's response as a draggable, dismissable annotation on the glass
+// Renders Claude's response as a draggable, dismissable, collapsible annotation
 
 import { useState, useRef, useCallback } from 'react'
-import { motion } from 'framer-motion'
+import { motion, AnimatePresence } from 'framer-motion'
 import { COLORS, TIMING } from '../../shared/constants'
 import type { ClaudeAnnotation as AnnotationType, CascadeTier } from '../../shared/types'
 
@@ -20,13 +20,14 @@ export default function ClaudeAnnotationView({ annotation, onDismiss }: ClaudeAn
   const { id, content, position, tier, importance } = annotation
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [isDragging, setIsDragging] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
   const dragStart = useRef({ x: 0, y: 0, ox: 0, oy: 0 })
 
   const maxWidth = tier === 'thinker' ? 360 : 280
   const fontSize = importance > 0.8 ? 14 : 13
 
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('[data-dismiss]')) return
+    if ((e.target as HTMLElement).closest('[data-action]')) return
     setIsDragging(true)
     dragStart.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y }
     ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
@@ -58,7 +59,7 @@ export default function ClaudeAnnotationView({ annotation, onDismiss }: ClaudeAn
         position: 'fixed',
         left: position.x + offset.x,
         top: position.y + offset.y,
-        maxWidth,
+        maxWidth: collapsed ? 'auto' : maxWidth,
         zIndex: 10001,
         pointerEvents: 'auto',
         cursor: isDragging ? 'grabbing' : 'grab',
@@ -72,72 +73,103 @@ export default function ClaudeAnnotationView({ annotation, onDismiss }: ClaudeAn
         style={{
           background: COLORS.claudeAnnotationBg,
           borderRadius: 8,
-          padding: '8px 12px',
+          padding: collapsed ? '4px 10px' : '8px 12px',
           backdropFilter: 'blur(12px)',
           border: `1px solid ${COLORS.claudeAnnotation}40`,
           position: 'relative',
         }}
       >
-        {/* Close button */}
-        <div
-          data-dismiss="true"
-          onClick={() => onDismiss(id)}
-          style={{
-            position: 'absolute',
-            top: 4,
-            right: 6,
-            width: 18,
-            height: 18,
-            borderRadius: '50%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-            fontSize: 12,
-            color: 'rgba(255,255,255,0.4)',
-            background: 'transparent',
-            transition: 'color 0.15s, background 0.15s',
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.color = 'rgba(255,255,255,0.9)'
-            e.currentTarget.style.background = 'rgba(255,255,255,0.15)'
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.color = 'rgba(255,255,255,0.4)'
-            e.currentTarget.style.background = 'transparent'
-          }}
-        >
-          ✕
+        {/* Action buttons */}
+        <div style={{
+          position: 'absolute',
+          top: 4,
+          right: 4,
+          display: 'flex',
+          gap: 2,
+        }}>
+          {/* Collapse/expand */}
+          <ActionButton
+            icon={collapsed ? '＋' : '−'}
+            title={collapsed ? 'Expand' : 'Collapse'}
+            onClick={() => setCollapsed(!collapsed)}
+          />
+          {/* Dismiss */}
+          <ActionButton
+            icon="✕"
+            title="Dismiss"
+            onClick={() => onDismiss(id)}
+          />
         </div>
 
         {/* Tier label */}
-        <div
-          style={{
-            fontSize: 10,
-            fontWeight: 600,
-            letterSpacing: '0.05em',
-            color: `${COLORS.claudeAnnotationText}99`,
-            marginBottom: 4,
-            paddingRight: 16,
-            fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-          }}
-        >
+        <div style={{
+          fontSize: 10,
+          fontWeight: 600,
+          letterSpacing: '0.05em',
+          color: `${COLORS.claudeAnnotationText}99`,
+          marginBottom: collapsed ? 0 : 4,
+          paddingRight: 40,
+          fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+        }}>
           {TIER_LABELS[tier]}
         </div>
 
-        {/* Content */}
-        <div
-          style={{
-            fontSize,
-            lineHeight: 1.45,
-            color: COLORS.claudeAnnotationText,
-            fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-            fontWeight: 400,
-          }}
-        >
-          {content}
-        </div>
+        {/* Content — hidden when collapsed */}
+        <AnimatePresence>
+          {!collapsed && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              style={{ overflow: 'hidden' }}
+            >
+              <div style={{
+                fontSize,
+                lineHeight: 1.45,
+                color: COLORS.claudeAnnotationText,
+                fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+                fontWeight: 400,
+              }}>
+                {content}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.div>
     </motion.div>
+  )
+}
+
+function ActionButton({ icon, title, onClick }: { icon: string; title: string; onClick: () => void }) {
+  return (
+    <div
+      data-action="true"
+      onClick={onClick}
+      title={title}
+      style={{
+        width: 18,
+        height: 18,
+        borderRadius: '50%',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        cursor: 'pointer',
+        fontSize: 11,
+        color: 'rgba(255,255,255,0.4)',
+        background: 'transparent',
+        transition: 'color 0.15s, background 0.15s',
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.color = 'rgba(255,255,255,0.9)'
+        e.currentTarget.style.background = 'rgba(255,255,255,0.15)'
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.color = 'rgba(255,255,255,0.4)'
+        e.currentTarget.style.background = 'transparent'
+      }}
+    >
+      {icon}
+    </div>
   )
 }

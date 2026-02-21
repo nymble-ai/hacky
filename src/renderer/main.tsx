@@ -1,10 +1,6 @@
-import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import './styles/glass.css'
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-)
+// No StrictMode — it causes double effect execution which duplicates gesture captures
+ReactDOM.createRoot(document.getElementById('root')!).render(<App />)

@@ -19,7 +19,14 @@ export interface GestureCapture {
   bbox: BoundingBox
   gesturePng: string // base64
   shapeIds: string[]
+  gestureGroupId: string
+  previousAnnotationId?: string // if this is a modification of an existing gesture
 }
+
+export type AnalystAction =
+  | { action: 'new_annotation'; content: string; importance: number }
+  | { action: 'update_annotation'; annotationId: string; content: string; importance: number }
+  | { action: 'no_change'; reason: string }
 
 export interface ClaudeAnnotation {
   id: string
@@ -28,6 +35,7 @@ export interface ClaudeAnnotation {
   position: { x: number; y: number }
   importance: number
   createdAt: number
+  gestureGroupId?: string
 }
 
 export interface ModeChangeEvent {
@@ -35,7 +43,10 @@ export interface ModeChangeEvent {
 }
 
 export interface ClaudeResponseEvent {
-  annotation: ClaudeAnnotation
+  type: 'new' | 'update' | 'no_change'
+  annotation?: ClaudeAnnotation
+  updateId?: string
+  reason?: string
 }
 
 export interface ThinkingEvent {
@@ -47,6 +58,7 @@ export interface ThinkingEvent {
 export interface HavrutaAPI {
   setDrawMode: (enabled: boolean) => void
   captureGesture: (capture: GestureCapture) => void
+  dismissAnnotation: (id: string) => void
   onModeChange: (callback: (event: ModeChangeEvent) => void) => void
   onClaudeResponse: (callback: (event: ClaudeResponseEvent) => void) => void
   onThinkingChange: (callback: (event: ThinkingEvent) => void) => void

@@ -25,7 +25,7 @@ export const TIMING = {
 } as const
 
 export const CLAUDE_MODELS = {
-  watcher: 'claude-sonnet-4-6',
+  watcher: 'claude-haiku-4-5',
   analyst: 'claude-sonnet-4-6',
-  thinker: 'claude-sonnet-4-6',
+  thinker: 'claude-opus-4-6',
 } as const

@@ -4,7 +4,19 @@ import { ipcMain } from 'electron'
 import { getOverlayWindow } from './overlay-window'
 import { captureDesktop, compositeGestureOnScreenshot } from './screen-capture'
 import { runWatcher, runAnalyst, createAnnotationFromResponse } from './claude/cascade'
-import type { GestureCapture, ModeChangeEvent, ThinkingEvent, ClaudeResponseEvent, GlassMode } from '../shared/types'
+import type { GestureCapture, ClaudeAnnotation, ModeChangeEvent, ThinkingEvent, ClaudeResponseEvent, GlassMode } from '../shared/types'
+
+// Track all active annotations so Claude can see what already exists
+const activeAnnotations: Map<string, ClaudeAnnotation> = new Map()
+
+function formatExistingAnnotations(): string {
+  if (activeAnnotations.size === 0) return ''
+
+  const lines = Array.from(activeAnnotations.values()).map(
+    (a) => `- [${a.id}] "${a.content}" (at roughly x:${Math.round(a.position.x)}, y:${Math.round(a.position.y)})`
+  )
+  return `\n\nYour existing annotations on the glass (you can update one instead of creating a new one if the user's gesture is about the same topic):\n${lines.join('\n')}`
+}
 
 export function registerIpcHandlers(): void {
   ipcMain.on('set-draw-mode', (_event, enabled: boolean) => {
@@ -26,13 +38,16 @@ export function registerIpcHandlers(): void {
     win.webContents.send('mode-change', modeEvent)
   })
 
+  ipcMain.on('dismiss-annotation', (_event, annotationId: string) => {
+    activeAnnotations.delete(annotationId)
+  })
+
   ipcMain.on('capture-gesture', async (_event, capture: GestureCapture) => {
     const win = getOverlayWindow()
     if (!win) return
 
-    console.log('[ipc] Gesture captured, bbox:', capture.bbox)
+    console.log('[ipc] Gesture captured, group:', capture.gestureGroupId)
 
-    // Signal thinking indicator
     const thinkingEvent: ThinkingEvent = {
       tier: 'analyst',
       active: true,
@@ -44,7 +59,6 @@ export function registerIpcHandlers(): void {
     win.webContents.send('thinking-change', thinkingEvent)
 
     try {
-      // Composite the gesture onto the screenshot
       const compositeBase64 = await compositeGestureOnScreenshot(
         capture.gesturePng,
         capture.bbox
@@ -56,12 +70,9 @@ export function registerIpcHandlers(): void {
         return
       }
 
-      // Phase 1: run Watcher (always escalates) then Analyst
       const watcherResult = await runWatcher(compositeBase64, 'The user just drew an annotation on their screen.')
-
       console.log('[ipc] Watcher:', watcherResult.noticed)
 
-      // Send watcher acknowledgment pulse
       win.webContents.send('thinking-change', {
         tier: 'watcher' as const,
         active: true,
@@ -69,24 +80,53 @@ export function registerIpcHandlers(): void {
       })
 
       if (watcherResult.escalate) {
-        // Run Analyst with streaming
-        let lastProgressText = ''
-        const analystResponse = await runAnalyst(
-          compositeBase64,
-          watcherResult.reason ?? 'User drew an annotation. Provide an insightful observation.',
-          (progressText) => {
-            lastProgressText = progressText
+        // Build context with existing annotations so Claude can reason about relationships
+        let context = watcherResult.reason ?? 'User drew an annotation. Provide an insightful observation.'
+        context += formatExistingAnnotations()
+
+        const analystResult = await runAnalyst(compositeBase64, context)
+
+        if (analystResult.action === 'no_change') {
+          console.log('[ipc] Analyst: no change —', analystResult.reason)
+          win.webContents.send('claude-response', {
+            type: 'no_change',
+            reason: analystResult.reason,
+          } satisfies ClaudeResponseEvent)
+
+        } else if (analystResult.action === 'update_annotation') {
+          console.log('[ipc] Analyst: updating annotation', analystResult.annotationId)
+          const existing = activeAnnotations.get(analystResult.annotationId)
+          if (existing) {
+            existing.content = analystResult.content
+            existing.importance = analystResult.importance
           }
-        )
+          win.webContents.send('claude-response', {
+            type: 'update',
+            updateId: analystResult.annotationId,
+            annotation: existing ?? createAnnotationFromResponse(
+              analystResult.content,
+              capture.bbox,
+              'analyst',
+              capture.gestureGroupId,
+              analystResult.importance
+            ),
+          } satisfies ClaudeResponseEvent)
 
-        const annotation = createAnnotationFromResponse(
-          analystResponse,
-          capture.bbox,
-          'analyst'
-        )
-
-        const responseEvent: ClaudeResponseEvent = { annotation }
-        win.webContents.send('claude-response', responseEvent)
+        } else {
+          console.log('[ipc] Analyst: new annotation —', analystResult.content.slice(0, 60))
+          const annotation = createAnnotationFromResponse(
+            analystResult.content,
+            capture.bbox,
+            'analyst',
+            capture.gestureGroupId,
+            analystResult.importance
+          )
+          activeAnnotations.set(annotation.id, annotation)
+          win.webContents.send('claude-response', {
+            type: 'new',
+            annotation,
+          } satisfies ClaudeResponseEvent)
+        }
       }
     } catch (err) {
       console.error('[ipc] Error processing gesture:', err)
