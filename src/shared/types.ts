@@ -45,6 +45,7 @@ export type AnalystAction =
       urgency?: AnnotationUrgency
       anchorText?: string
       anchorWindow?: string
+      anchorWindows?: string[]
       relatedAnnotationIds?: string[]
       parentAnnotationId?: string
     }
@@ -85,8 +86,8 @@ export interface ClaudeAnnotation {
   confidence: number
   category: AnnotationCategory
 
-  // Context Anchoring
-  contextId?: string
+  // Context Anchoring (supports multiple windows for cross-app observations)
+  contextIds: string[]
   anchorText?: string
   anchorWindow?: string
 

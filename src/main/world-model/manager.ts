@@ -185,8 +185,10 @@ class WorldModelManager {
   getWindowContexts(): WindowContext[] {
     const counts = new Map<string, number>()
     for (const ann of this.state.annotations.values()) {
-      if (ann.contextId && ann.status === 'active') {
-        counts.set(ann.contextId, (counts.get(ann.contextId) ?? 0) + 1)
+      if (ann.status === 'active') {
+        for (const cId of ann.contextIds) {
+          counts.set(cId, (counts.get(cId) ?? 0) + 1)
+        }
       }
     }
 

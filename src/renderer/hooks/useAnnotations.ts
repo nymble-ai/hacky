@@ -1,6 +1,6 @@
 // Hook: manages annotation state with context-based filtering and thinking indicators
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import type { ClaudeAnnotation, ThinkingEvent, CascadeTier } from '../../shared/types'
 
 interface ThinkingState {
@@ -47,10 +47,12 @@ export function useAnnotations(focusedContextId: string | null) {
     window.api.dismissAnnotation(id)
   }, [])
 
-  const isAnnotationFocused = useCallback((annotation: ClaudeAnnotation): boolean => {
-    if (!focusedContextId) return true
-    return annotation.contextId === focusedContextId
-  }, [focusedContextId])
+  const visibleAnnotations = useMemo(() => {
+    if (!focusedContextId) return annotations
+    return annotations.filter((a) =>
+      a.contextIds.length === 0 || a.contextIds.includes(focusedContextId)
+    )
+  }, [annotations, focusedContextId])
 
-  return { annotations, thinking, dismissAnnotation, isAnnotationFocused }
+  return { annotations: visibleAnnotations, thinking, dismissAnnotation }
 }

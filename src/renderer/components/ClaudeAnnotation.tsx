@@ -8,7 +8,6 @@ import type { ClaudeAnnotation as AnnotationType, CascadeTier, AnnotationCategor
 interface ClaudeAnnotationProps {
   annotation: AnnotationType
   onDismiss: (id: string) => void
-  isFocused?: boolean
 }
 
 const TIER_LABELS: Record<CascadeTier, string> = {
@@ -26,7 +25,7 @@ const CATEGORY_COLORS: Partial<Record<AnnotationCategory, string>> = {
   insight: COLORS.categoryInsight,
 }
 
-export default function ClaudeAnnotationView({ annotation, onDismiss, isFocused = true }: ClaudeAnnotationProps) {
+export default function ClaudeAnnotationView({ annotation, onDismiss }: ClaudeAnnotationProps) {
   const { id, content, position, tier, importance, confidence, category } = annotation
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [isDragging, setIsDragging] = useState(false)
@@ -37,7 +36,6 @@ export default function ClaudeAnnotationView({ annotation, onDismiss, isFocused 
   const fontSize = importance > 0.8 ? 14 : 13
   const showCaveat = confidence < CONFIDENCE.addCaveat
   const categoryColor = CATEGORY_COLORS[category] ?? COLORS.claudeAnnotation
-  const opacity = isFocused ? 1 : 0.3
 
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('[data-action]')) return
@@ -72,7 +70,7 @@ export default function ClaudeAnnotationView({ annotation, onDismiss, isFocused 
     <motion.div
       key={id}
       initial={{ opacity: 0, scale: 0.9, y: 6 }}
-      animate={{ opacity, scale: 1, y: 0 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ duration: TIMING.annotationFadeInMs / 1000, ease: 'easeOut' }}
       onMouseEnter={() => window.api.setOverlayInteractive(true)}

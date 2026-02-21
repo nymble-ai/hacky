@@ -87,7 +87,8 @@ function parseAnalystAction(parsed: any): AnalystAction {
     category,
     urgency: parsed.urgency,
     anchorText: parsed.anchorText,
-    anchorWindow: parsed.anchorWindow,
+    anchorWindow: parsed.anchorWindow ?? parsed.anchorWindows?.[0],
+    anchorWindows: parsed.anchorWindows,
     relatedAnnotationIds: parsed.relatedAnnotationIds,
     parentAnnotationId: parsed.parentAnnotationId,
   }

@@ -15,7 +15,7 @@ import { useContexts } from './hooks/useContexts'
 export default function App() {
   const { mode, currentTool } = useGlassMode()
   const { contexts, focusedContextId, setFocusedContext } = useContexts()
-  const { annotations, thinking, dismissAnnotation, isAnnotationFocused } = useAnnotations(focusedContextId)
+  const { annotations, thinking, dismissAnnotation } = useAnnotations(focusedContextId)
   const [isClaudeFocused, setIsClaudeFocused] = useState(false)
 
   const handleFocusChange = useCallback((focused: boolean) => {
@@ -66,12 +66,11 @@ export default function App() {
       <div style={{ opacity: annotationOpacity, transition: 'opacity 0.2s ease' }}>
         <AnimatePresence>
           {annotations.map((annotation) => (
-            <ClaudeAnnotationView
-              key={annotation.id}
-              annotation={annotation}
-              onDismiss={dismissAnnotation}
-              isFocused={isAnnotationFocused(annotation)}
-            />
+          <ClaudeAnnotationView
+            key={annotation.id}
+            annotation={annotation}
+            onDismiss={dismissAnnotation}
+          />
           ))}
         </AnimatePresence>
       </div>

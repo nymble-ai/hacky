@@ -92,7 +92,7 @@ export function resolveAnalystAction(
     const msg: ChatMessage = {
       id: `chat-lowconf-${Date.now()}`,
       role: 'claude',
-      content: `I noticed something but I'm not very confident: ${newAction.content}`,
+      content: newAction.content,
       timestamp: Date.now(),
     }
     return { type: 'chat_clarification', chatMessage: msg }
@@ -127,9 +127,9 @@ export function resolveAnalystAction(
     gestureGroupId,
     confidence,
     category,
-    contextId: newAction.anchorWindow ?? undefined,
+    contextIds: newAction.anchorWindows ?? (newAction.anchorWindow ? [newAction.anchorWindow] : []),
     anchorText: newAction.anchorText,
-    anchorWindow: newAction.anchorWindow,
+    anchorWindow: newAction.anchorWindow ?? newAction.anchorWindows?.[0],
     relatedAnnotationIds: newAction.relatedAnnotationIds ?? [],
     userReaction: 'none',
     status: 'active',
