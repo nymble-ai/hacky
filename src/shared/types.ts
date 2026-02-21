@@ -154,6 +154,34 @@ export interface ContextUpdateEvent {
   focusedContextId: string | null
 }
 
+// --- Dashboard + Memory Types ---
+
+export interface WatcherLogEntry {
+  timestamp: number
+  noticed: string
+  escalated: boolean
+  confidence: number
+}
+
+export interface DashboardStatus {
+  windowCount: number
+  textMapSize: number
+  annotationCount: number
+  sessionIntent: string | null
+  watcherCalls: number
+  analystCalls: number
+  screenpipeConnected: boolean
+  memoryConnected: boolean
+}
+
+export interface MemoryResult {
+  id: string
+  text: string
+  topics: string[]
+  entities: string[]
+  createdAt?: string
+}
+
 // --- Preload API ---
 
 export interface HavrutaAPI {
@@ -176,6 +204,16 @@ export interface HavrutaAPI {
 
   onToggleChat: (callback: () => void) => void
   setOverlayInteractive: (interactive: boolean) => void
+
+  // Dashboard
+  onWatcherLog: (callback: (entry: WatcherLogEntry) => void) => void
+  requestDashboardStatus: () => void
+  onDashboardStatus: (callback: (status: DashboardStatus) => void) => void
+
+  // Memory browser
+  searchMemories: (query: string) => void
+  onMemoryResults: (callback: (results: MemoryResult[]) => void) => void
+  deleteMemory: (id: string) => void
 }
 
 declare global {

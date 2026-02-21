@@ -125,3 +125,16 @@ export async function getMemoryPrompt(
     return null
   }
 }
+
+export async function deleteLongTermMemory(memoryId: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${MEMORY.serverUrl}/v1/long-term-memory/${memoryId}`, {
+      method: 'DELETE',
+      signal: AbortSignal.timeout(3000),
+    })
+    return res.ok
+  } catch (err) {
+    console.warn('[memory] Failed to delete memory:', err)
+    return false
+  }
+}

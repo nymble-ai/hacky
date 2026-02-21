@@ -50,23 +50,29 @@ app.whenReady().then(async () => {
 
   // --- Phase 2 initialization ---
 
-  const screenpipeRunning = await startScreenpipePoller((entries, windows) => {
-    const textMapEntries: TextMapEntry[] = entries.map((e) => ({
-      text: e.text,
-      x: e.x,
-      y: e.y,
-      width: e.width,
-      height: e.height,
-      windowId: e.windowId,
-      frameId: 0,
-      lastSeen: Date.now(),
-    }))
+  const screenpipeRunning = await startScreenpipePoller((results) => {
+    const now = Date.now()
+    const windowsMap = new Map<string, { appName: string; windowTitle: string; lastSeen: number }>()
+    const textMapEntries: TextMapEntry[] = []
 
-    worldModel.updateWindows(new Map(
-      Array.from(windows.entries()).map(([id, w]) => [id, { ...w, lastSeen: Date.now() }])
-    ))
+    for (const r of results) {
+      const windowId = `${r.appName}:${r.windowName}`
+      windowsMap.set(windowId, { appName: r.appName, windowTitle: r.windowName, lastSeen: now })
 
-    worldModel.updateFromOCR(textMapEntries, new Set(windows.keys()))
+      textMapEntries.push({
+        text: r.text,
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        windowId,
+        frameId: r.frameId,
+        lastSeen: now,
+      })
+    }
+
+    worldModel.updateWindows(windowsMap)
+    worldModel.updateFromOCR(textMapEntries, new Set(windowsMap.keys()))
     broadcastContextUpdate()
   })
 

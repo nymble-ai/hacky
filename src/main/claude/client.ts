@@ -21,6 +21,7 @@ export interface ClaudeVisionRequest {
   imageBase64: string
   userText?: string
   maxTokens?: number
+  mediaType?: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
 }
 
 export async function callClaudeVision(request: ClaudeVisionRequest): Promise<string> {
@@ -31,7 +32,7 @@ export async function callClaudeVision(request: ClaudeVisionRequest): Promise<st
       type: 'image',
       source: {
         type: 'base64',
-        media_type: 'image/png',
+        media_type: request.mediaType ?? 'image/png',
         data: request.imageBase64,
       },
     },

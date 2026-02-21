@@ -7,6 +7,8 @@ import { worldModel } from '../world-model/manager'
 import { enrichContext } from '../memory/memory-service'
 import type { CascadeTier, AnalystAction, AnnotationCategory } from '../../shared/types'
 
+export const cascadeCallCounts = { watcher: 0, analyst: 0, thinker: 0 }
+
 interface CascadeConfig {
   model: string
   systemPrompt: string
@@ -32,6 +34,7 @@ interface WatcherResult {
 }
 
 export async function runWatcher(imageBase64: string, context?: string): Promise<WatcherResult> {
+  cascadeCallCounts.watcher++
   const config = cascadeConfig.watcher
   const response = await callClaudeVision({
     model: config.model,
@@ -94,6 +97,7 @@ export async function runAnalyst(
   imageBase64: string,
   context?: string,
 ): Promise<AnalystAction> {
+  cascadeCallCounts.analyst++
   const config = cascadeConfig.analyst
   const memoryContext = await enrichContext(context ?? 'user gesture annotation')
   const existingAnnotations = worldModel.formatExistingAnnotations()
@@ -124,6 +128,7 @@ export async function runAnalystFromWatcher(
   watcherReason: string,
   diffSummary: string
 ): Promise<AnalystAction> {
+  cascadeCallCounts.analyst++
   const contextSummary = worldModel.getContextSummary()
   const memoryContext = await enrichContext(diffSummary)
   const existingAnnotations = worldModel.formatExistingAnnotations()

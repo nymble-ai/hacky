@@ -9,6 +9,9 @@ import type {
   ChatResponseEvent,
   ContextUpdateEvent,
   UserReaction,
+  WatcherLogEntry,
+  DashboardStatus,
+  MemoryResult,
   HavrutaAPI,
 } from '../shared/types'
 
@@ -67,6 +70,30 @@ const api: HavrutaAPI = {
 
   setOverlayInteractive: (interactive: boolean) => {
     ipcRenderer.send('set-overlay-interactive', interactive)
+  },
+
+  onWatcherLog: (callback: (entry: WatcherLogEntry) => void) => {
+    ipcRenderer.on('watcher-log', (_event, data: WatcherLogEntry) => callback(data))
+  },
+
+  requestDashboardStatus: () => {
+    ipcRenderer.send('request-dashboard-status')
+  },
+
+  onDashboardStatus: (callback: (status: DashboardStatus) => void) => {
+    ipcRenderer.on('dashboard-status', (_event, data: DashboardStatus) => callback(data))
+  },
+
+  searchMemories: (query: string) => {
+    ipcRenderer.send('search-memories', query)
+  },
+
+  onMemoryResults: (callback: (results: MemoryResult[]) => void) => {
+    ipcRenderer.on('memory-results', (_event, data: MemoryResult[]) => callback(data))
+  },
+
+  deleteMemory: (id: string) => {
+    ipcRenderer.send('delete-memory', id)
   },
 }
 

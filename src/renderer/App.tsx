@@ -1,6 +1,7 @@
 // Havruta root component: orchestrates glass mode, drawing surface, annotations, chat, and contexts
 
-import { AnimatePresence } from 'framer-motion'
+import { useState, useCallback } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import Glass from './components/Glass'
 import ModeIndicator from './components/ModeIndicator'
 import ThinkingIndicator from './components/ThinkingIndicator'
@@ -15,6 +16,13 @@ export default function App() {
   const { mode, currentTool } = useGlassMode()
   const { contexts, focusedContextId, setFocusedContext } = useContexts()
   const { annotations, thinking, dismissAnnotation, isAnnotationFocused } = useAnnotations(focusedContextId)
+  const [isClaudeFocused, setIsClaudeFocused] = useState(false)
+
+  const handleFocusChange = useCallback((focused: boolean) => {
+    setIsClaudeFocused(focused)
+  }, [])
+
+  const annotationOpacity = isClaudeFocused ? 0.15 : 1
 
   return (
     <div
@@ -36,18 +44,43 @@ export default function App() {
         position={thinking.position}
       />
 
+      {/* Focus-mode dim overlay */}
       <AnimatePresence>
-        {annotations.map((annotation) => (
-          <ClaudeAnnotationView
-            key={annotation.id}
-            annotation={annotation}
-            onDismiss={dismissAnnotation}
-            isFocused={isAnnotationFocused(annotation)}
+        {isClaudeFocused && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(0, 0, 0, 0.35)',
+              pointerEvents: 'none',
+              zIndex: 10000,
+            }}
           />
-        ))}
+        )}
       </AnimatePresence>
 
-      <ChatBar />
+      <div style={{ opacity: annotationOpacity, transition: 'opacity 0.2s ease' }}>
+        <AnimatePresence>
+          {annotations.map((annotation) => (
+            <ClaudeAnnotationView
+              key={annotation.id}
+              annotation={annotation}
+              onDismiss={dismissAnnotation}
+              isFocused={isAnnotationFocused(annotation)}
+            />
+          ))}
+        </AnimatePresence>
+      </div>
+
+      <ChatBar
+        onFocusChange={handleFocusChange}
+        annotations={annotations}
+        sessionSummary=""
+      />
 
       <ContextNavigator
         contexts={contexts}

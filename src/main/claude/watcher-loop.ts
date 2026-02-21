@@ -1,6 +1,8 @@
 // Watcher background loop: monitors World Model diffs and escalates to Analyst
 
 import { CLAUDE_MODELS, WATCHER_CONFIG } from '../../shared/constants'
+import { getOverlayWindow } from '../overlay-window'
+import type { WatcherLogEntry } from '../../shared/types'
 import { callClaudeText } from './client'
 import { WATCHER_PROMPT } from './prompts'
 import { worldModel } from '../world-model/manager'
@@ -97,6 +99,17 @@ async function tick(): Promise<void> {
     }
 
     console.log('[watcher]', result.noticed)
+
+    const win = getOverlayWindow()
+    if (win) {
+      const logEntry: WatcherLogEntry = {
+        timestamp: Date.now(),
+        noticed: result.noticed,
+        escalated: result.escalate,
+        confidence: result.confidence,
+      }
+      win.webContents.send('watcher-log', logEntry)
+    }
 
     if (result.escalate && onEscalate) {
       onEscalate(result.reason ?? result.noticed, diff, result.confidence)

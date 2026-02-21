@@ -37,13 +37,21 @@ export async function handleChatMessage(userText: string): Promise<ChatResult> {
 
   const screenshot = await captureDesktop()
   if (screenshot) {
-    const screenshotBase64 = screenshot.toPNG().toString('base64')
+    const sharp = (await import('sharp')).default
+    const rawPng = screenshot.toPNG()
+    const resized = await sharp(rawPng)
+      .resize({ width: 1920, height: 1080, fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 70 })
+      .toBuffer()
+    const screenshotBase64 = resized.toString('base64')
+
     response = await callClaudeVision({
       model: CLAUDE_MODELS.analyst,
       systemPrompt: CHAT_SYSTEM_PROMPT,
       imageBase64: screenshotBase64,
       userText: prompt,
       maxTokens: 1024,
+      mediaType: 'image/jpeg',
     })
   } else {
     response = await callClaudeText({

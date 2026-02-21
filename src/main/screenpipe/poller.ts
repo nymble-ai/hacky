@@ -1,22 +1,20 @@
 // Screenpipe poller: periodically fetches OCR data and feeds the World Model
 
 import { SCREENPIPE } from '../../shared/constants'
-import { screenpipeHealthCheck, getLatestFrame, getFrameOCR } from './client'
-import type { ScreenpipeOCREntry, ScreenpipeFrame } from './client'
+import { screenpipeHealthCheck, getLatestOCR } from './client'
+import type { ScreenpipeOCRResult } from './client'
 
-export type OCRUpdateCallback = (
-  entries: Array<ScreenpipeOCREntry & { windowId: string }>,
-  windows: Map<string, { appName: string; windowTitle: string }>
-) => void
+export type OCRUpdateCallback = (results: ScreenpipeOCRResult[]) => void
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let running = false
-let lastFrameId = -1
+let lastTimestamp = ''
+let pollCount = 0
 
 export async function startScreenpipePoller(onUpdate: OCRUpdateCallback): Promise<boolean> {
   const healthy = await screenpipeHealthCheck()
   if (!healthy) {
-    console.warn('[screenpipe] Not running — falling back to gesture-only mode')
+    console.error('[screenpipe] NOT RUNNING — screen intelligence disabled. Start Screenpipe with: screenpipe --disable-audio --port 3030')
     return false
   }
 
@@ -25,32 +23,34 @@ export async function startScreenpipePoller(onUpdate: OCRUpdateCallback): Promis
 
   const poll = async () => {
     if (!running) return
+    pollCount++
 
     try {
-      const frame = await getLatestFrame()
-      if (!frame || frame.frameId === lastFrameId) return
-      lastFrameId = frame.frameId
+      const results = await getLatestOCR(3)
 
-      const ocrEntries = await getFrameOCR(frame.frameId)
-      if (ocrEntries.length === 0) return
+      if (results.length === 0) {
+        if (pollCount % 10 === 0) {
+          console.warn(`[screenpipe] No OCR data after ${pollCount} polls — Screenpipe may not be capturing`)
+        }
+        return
+      }
 
-      const windowId = `${frame.appName}:${frame.windowName}`
-      const windows = new Map<string, { appName: string; windowTitle: string }>()
-      windows.set(windowId, { appName: frame.appName, windowTitle: frame.windowName })
+      const newResults = lastTimestamp
+        ? results.filter((r) => r.timestamp > lastTimestamp)
+        : results
 
-      const entries = ocrEntries.map((e) => ({
-        ...e,
-        windowId,
-      }))
-
-      onUpdate(entries, windows)
+      if (newResults.length > 0) {
+        lastTimestamp = results[0].timestamp
+        console.log(`[screenpipe] ${newResults.length} new OCR result(s) — app: ${newResults[0].appName}, window: "${newResults[0].windowName}", text: ${newResults[0].text.length} chars`)
+        onUpdate(newResults)
+      }
     } catch (err) {
-      console.warn('[screenpipe] Poll error:', err)
+      console.error('[screenpipe] Poll error:', err)
     }
   }
 
   pollTimer = setInterval(poll, SCREENPIPE.pollIntervalMs)
-  poll()
+  await poll()
   return true
 }
 
@@ -60,6 +60,7 @@ export function stopScreenpipePoller(): void {
     clearInterval(pollTimer)
     pollTimer = null
   }
+  console.log('[screenpipe] Poller stopped')
 }
 
 export function isScreenpipeRunning(): boolean {

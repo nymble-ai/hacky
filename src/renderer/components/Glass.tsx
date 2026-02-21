@@ -88,6 +88,7 @@ export default function Glass({ mode, currentTool }: GlassProps) {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
 
       if (e.key.toLowerCase() === 'c' && !e.shiftKey) {
         e.preventDefault()

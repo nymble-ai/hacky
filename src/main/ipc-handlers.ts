@@ -6,7 +6,11 @@ import { captureDesktop, compositeGestureOnScreenshot } from './screen-capture'
 import { runWatcher, runAnalyst, runAnalystFromWatcher } from './claude/cascade'
 import { resolveAnalystAction } from './annotation/resolver'
 import { worldModel } from './world-model/manager'
-import { storeInteraction } from './memory/memory-service'
+import { storeInteraction, isMemoryAvailable } from './memory/memory-service'
+import { searchLongTermMemory, deleteLongTermMemory } from './memory/redis-memory-client'
+import { cascadeCallCounts } from './claude/cascade'
+import { isScreenpipeRunning } from './screenpipe/poller'
+import { MEMORY } from '../shared/constants'
 import { handleChatMessage } from './chat/handler'
 import { setAnalystBusy } from './claude/watcher-loop'
 import { getCurrentMode } from './hotkey'
@@ -162,6 +166,45 @@ export function registerIpcHandlers(): void {
     if (!win) return
     const contexts = worldModel.getWindowContexts()
     win.webContents.send('context-update', { contexts, focusedContextId: contextId } satisfies ContextUpdateEvent)
+  })
+
+  // --- Dashboard status ---
+  ipcMain.on('request-dashboard-status', () => {
+    const win = getOverlayWindow()
+    if (!win) return
+    win.webContents.send('dashboard-status', {
+      windowCount: worldModel.getWindowContexts().length,
+      textMapSize: worldModel.getTextMap().length,
+      annotationCount: worldModel.getAnnotationsArray().filter((a) => a.status === 'active').length,
+      sessionIntent: worldModel.getSessionIntent(),
+      watcherCalls: cascadeCallCounts.watcher,
+      analystCalls: cascadeCallCounts.analyst,
+      screenpipeConnected: isScreenpipeRunning(),
+      memoryConnected: isMemoryAvailable(),
+    })
+  })
+
+  // --- Memory browser ---
+  ipcMain.on('search-memories', async (_event, query: string) => {
+    const win = getOverlayWindow()
+    if (!win) return
+    const results = await searchLongTermMemory(
+      query || 'all user information',
+      { user_id: { eq: MEMORY.userId } },
+      20
+    )
+    const mapped = results.map((m: any) => ({
+      id: m.id ?? `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      text: m.text ?? '',
+      topics: m.topics ?? [],
+      entities: m.entities ?? [],
+      createdAt: m.created_at ?? m.createdAt,
+    }))
+    win.webContents.send('memory-results', mapped)
+  })
+
+  ipcMain.on('delete-memory', async (_event, memoryId: string) => {
+    await deleteLongTermMemory(memoryId)
   })
 }
 
