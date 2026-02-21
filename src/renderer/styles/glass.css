@@ -1,0 +1,75 @@
+/* Glass overlay styles */
+
+html, body, #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+/* tldraw container must also be transparent */
+.tl-container,
+.tl-background,
+.tl-canvas {
+  background: transparent !important;
+}
+
+[data-testid="tl.background"] {
+  background: transparent !important;
+}
+
+/* Draw mode: subtle dimming + edge glow + dot grid */
+.glass-draw-mode {
+  background: rgba(0, 0, 0, 0.08) !important;
+  box-shadow: inset 0 0 60px rgba(245, 158, 11, 0.12);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px) !important;
+  background-size: 24px 24px !important;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* Interact-through mode: fully transparent */
+.glass-interact-mode {
+  background: transparent !important;
+  box-shadow: none;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+/*
+ * Hide tldraw UI chrome we never need (menus, panels, etc.)
+ * but keep the toolbar visible in draw mode for tool selection
+ */
+.tlui-menu-zone,
+.tlui-navigation-zone,
+.tlui-style-panel,
+.tlui-debug-panel,
+.tlui-help-menu,
+.tlui-main-menu,
+.tlui-page-menu,
+.tlui-actions-menu,
+.tlui-minimap,
+.tlui-navigation-zone__toggle {
+  display: none !important;
+}
+
+/* Show the toolbar in draw mode */
+.glass-tldraw-active .tlui-toolbar {
+  opacity: 0.85 !important;
+  pointer-events: auto !important;
+}
+
+.glass-tldraw-active .tlui-toolbar:hover {
+  opacity: 1 !important;
+}
+
+/* Hide everything in interact-through mode */
+.glass-tldraw-inactive .tlui-layout {
+  visibility: hidden !important;
+}
+
+/* Keep the toolbar extras hidden (cluttery) */
+.tlui-toolbar__extras {
+  display: none !important;
+}
+
+/* Hide the hand tool since panning is disabled on the glass */
+[data-testid="tools.hand"] {
+  display: none !important;
+}

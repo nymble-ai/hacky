@@ -1,20 +1,41 @@
 {
-  "name": "hacky",
+  "name": "havruta",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
+  "description": "Transparent AI thinking layer over your entire desktop",
+  "main": "./out/main/index.js",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nymble-ai/hacky.git"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/nymble-ai/hacky/issues"
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "postinstall": "electron-builder install-app-deps",
+    "build:unpack": "npm run build && electron-builder --dir",
+    "build:mac": "npm run build && electron-builder --mac"
   },
-  "homepage": "https://github.com/nymble-ai/hacky#readme"
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.78.0",
+    "dotenv": "^16.4.0",
+    "framer-motion": "^11.18.0",
+    "fuse.js": "^7.1.0",
+    "perfect-freehand": "^1.2.2",
+    "roughjs": "^4.6.6",
+    "sharp": "^0.33.0",
+    "tldraw": "^4.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0",
+    "electron-vite": "^5.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  }
 }
