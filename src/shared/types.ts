@@ -175,7 +175,7 @@ export interface HavrutaAPI {
   reportAnnotationInteraction: (id: string, reaction: UserReaction) => void
 
   onToggleChat: (callback: () => void) => void
-  setChatOpen: (open: boolean) => void
+  setOverlayInteractive: (interactive: boolean) => void
 }
 
 declare global {

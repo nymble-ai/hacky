@@ -65,8 +65,8 @@ const api: HavrutaAPI = {
     ipcRenderer.on('toggle-chat', () => callback())
   },
 
-  setChatOpen: (open: boolean) => {
-    ipcRenderer.send('set-chat-open', open)
+  setOverlayInteractive: (interactive: boolean) => {
+    ipcRenderer.send('set-overlay-interactive', interactive)
   },
 }
 

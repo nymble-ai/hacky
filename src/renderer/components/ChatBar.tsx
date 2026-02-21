@@ -15,12 +15,18 @@ export default function ChatBar() {
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const isOpen = state !== 'pill'
-    window.api.setChatOpen(isOpen)
-    if (isOpen && inputRef.current) {
+    if (state !== 'pill' && inputRef.current) {
       setTimeout(() => inputRef.current?.focus(), 100)
     }
   }, [state])
+
+  const handleMouseEnter = useCallback(() => {
+    window.api.setOverlayInteractive(true)
+  }, [])
+
+  const handleMouseLeave = useCallback(() => {
+    window.api.setOverlayInteractive(false)
+  }, [])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -50,6 +56,8 @@ export default function ChatBar() {
 
   return (
     <div
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       style={{
         position: 'fixed',
         bottom: 16,

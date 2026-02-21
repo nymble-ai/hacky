@@ -75,6 +75,8 @@ export default function ClaudeAnnotationView({ annotation, onDismiss, isFocused 
       animate={{ opacity, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ duration: TIMING.annotationFadeInMs / 1000, ease: 'easeOut' }}
+      onMouseEnter={() => window.api.setOverlayInteractive(true)}
+      onMouseLeave={() => window.api.setOverlayInteractive(false)}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}

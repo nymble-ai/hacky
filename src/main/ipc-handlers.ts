@@ -135,12 +135,12 @@ export function registerIpcHandlers(): void {
     }
   })
 
-  // --- Chat open/close (manage click-through) ---
-  ipcMain.on('set-chat-open', (_event, open: boolean) => {
+  // --- Overlay interactive region hover (manage click-through per-region) ---
+  ipcMain.on('set-overlay-interactive', (_event, interactive: boolean) => {
     const win = getOverlayWindow()
     if (!win) return
 
-    if (open) {
+    if (interactive) {
       win.setIgnoreMouseEvents(false)
     } else {
       const mode = getCurrentMode()

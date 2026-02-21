@@ -20,8 +20,8 @@ export default function ContextNavigator({ contexts, focusedContextId, onFocusCo
 
   return (
     <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onMouseEnter={() => { setHovered(true); window.api.setOverlayInteractive(true) }}
+      onMouseLeave={() => { setHovered(false); window.api.setOverlayInteractive(false) }}
       style={{
         position: 'fixed',
         right: 8,
