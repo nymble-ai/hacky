@@ -206,6 +206,72 @@ export function registerIpcHandlers(): void {
   ipcMain.on('delete-memory', async (_event, memoryId: string) => {
     await deleteLongTermMemory(memoryId)
   })
+
+  // --- Monkey observation (look) ---
+  ipcMain.handle('monkey-look', async (_event, prompt: string) => {
+    try {
+      const screenshot = await captureDesktop()
+      if (!screenshot) return null
+
+      const imageBase64 = screenshot.toPNG().toString('base64')
+      const { callClaudeVision } = await import('./claude/client')
+      const { CLAUDE_MODELS } = await import('../shared/constants')
+
+      const response = await callClaudeVision({
+        model: CLAUDE_MODELS.watcher,
+        systemPrompt: `You are an adorable monkey on a transparent glass overlay. You can see the user's screen. Be short, warm, playful. 1-2 sentences max. Focus on the content you see, not the apps themselves. Return valid JSON: { "says": "your observation" }`,
+        imageBase64,
+        userText: prompt,
+        maxTokens: 256,
+      })
+
+      try {
+        let cleaned = response.trim()
+        cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '')
+        return JSON.parse(cleaned)
+      } catch {
+        return { says: response.trim() }
+      }
+    } catch (err) {
+      console.error('[ipc] Monkey look error:', err)
+      return null
+    }
+  })
+
+  // --- Monkey agent (think/build/find) ---
+  ipcMain.on('monkey-agent', async (_event, action: string, context: string) => {
+    const win = getOverlayWindow()
+    if (!win) return
+
+    win.webContents.send('thinking-change', { tier: 'analyst', active: true } satisfies ThinkingEvent)
+
+    try {
+      const screenshot = await captureDesktop()
+      if (!screenshot) return
+
+      const imageBase64 = screenshot.toPNG().toString('base64')
+      let result
+
+      if (action === 'think') {
+        result = await runDeepDiveThink(context, imageBase64)
+      } else if (action === 'build') {
+        result = await runDeepDiveBuild(context, imageBase64)
+      } else if (action === 'find') {
+        result = await runDeepDiveFind(context, imageBase64)
+      }
+
+      if (result && result.action === 'new_annotation') {
+        const resolved = resolveAnalystAction(result, 'follow_up', 'analyst')
+        if (resolved.type === 'annotation' && resolved.annotation) {
+          win.webContents.send('claude-response', { type: 'new', annotation: resolved.annotation } satisfies ClaudeResponseEvent)
+        }
+      }
+    } catch (err) {
+      console.error('[ipc] Monkey agent error:', err)
+    } finally {
+      win.webContents.send('thinking-change', { tier: 'analyst', active: false } satisfies ThinkingEvent)
+    }
+  })
 }
 
 // --- Watcher escalation handler (called from watcher-loop) ---

@@ -235,6 +235,10 @@ export interface HavrutaAPI {
   // Deep-dive
   deepDiveAnnotation: (annotationId: string, parentContent: string) => void
   onWatcherObservation: (callback: (data: { text: string; position?: { x: number; y: number } }) => void) => void
+
+  // Monkey
+  monkeyLook: (prompt: string) => Promise<{ says: string } | null>
+  monkeyAgent: (action: string, context: string) => void
 }
 
 export interface WatcherObservationEvent {

@@ -8,6 +8,7 @@ import ThinkingIndicator from './components/ThinkingIndicator'
 import ClaudeAnnotationView from './components/ClaudeAnnotation'
 import ChatBar from './components/ChatBar'
 import ContextNavigator from './components/ContextNavigator'
+import CuteMonkey from './components/CuteMonkey'
 import { useGlassMode } from './hooks/useGlassMode'
 import { useAnnotations } from './hooks/useAnnotations'
 import { useContexts } from './hooks/useContexts'
@@ -86,6 +87,8 @@ export default function App() {
         focusedContextId={focusedContextId}
         onFocusContext={setFocusedContext}
       />
+
+      <CuteMonkey />
     </div>
   )
 }

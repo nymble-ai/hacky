@@ -95,6 +95,24 @@ const api: HavrutaAPI = {
   deleteMemory: (id: string) => {
     ipcRenderer.send('delete-memory', id)
   },
+
+  // Deep-dive
+  deepDiveAnnotation: (annotationId: string, parentContent: string) => {
+    ipcRenderer.send('deep-dive-annotation', annotationId, parentContent)
+  },
+
+  onWatcherObservation: (callback: (data: { text: string; position?: { x: number; y: number } }) => void) => {
+    ipcRenderer.on('watcher-observation', (_event, data) => callback(data))
+  },
+
+  // Monkey
+  monkeyLook: (prompt: string) => {
+    return ipcRenderer.invoke('monkey-look', prompt)
+  },
+
+  monkeyAgent: (action: string, context: string) => {
+    ipcRenderer.send('monkey-agent', action, context)
+  },
 }
 
 contextBridge.exposeInMainWorld('api', api)
